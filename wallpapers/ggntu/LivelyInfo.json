@@ -1,0 +1,14 @@
+{
+  "AppVersion": "2.1.0.0",
+  "Title": "ГГНТУ: пиксельная осада",
+  "Thumbnail": "thumbnail.jpg",
+  "Preview": "preview.gif",
+  "Desc": "Пиксельный главный корпус ГГНТУ, студенты идут на пары, справа арсенал из 20 оружий. Клик мышью разрушает корпус по пикселям.",
+  "Author": "",
+  "License": "",
+  "Contact": "",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": null,
+  "IsAbsolutePath": false
+}
