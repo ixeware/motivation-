@@ -1479,7 +1479,7 @@ var GW = window.GW || (window.GW = {});
       iconPal: { a: '#c99067' },
     },
     mech: {
-      ru: 'МЕХ', en: 'MECH', hw: 11, h: 34, foot: 7, speed: 18, run: 24, jump: 175, air: 45, step: 7, reach: 34, mass: 5, fear: 140, heavy: true, stride: 0.22, cdS: 2.4, depth: 6,
+      ru: 'МЕХ', en: 'MECH', hw: 11, h: 34, foot: 7, speed: 20, run: 34, jump: 175, air: 45, step: 7, reach: 34, mass: 5, fear: 140, heavy: true, stride: 0.22, cdS: 2.4, depth: 6,
       hint: ['КЛИК: ИДТИ / РАКЕТЫ  ДЕРЖИ: ЗАЛП', 'CLICK: WALK / MISSILES  HOLD: SALVO'], sp: ['ТОПОТ', 'STOMP'],
       init(u) { u.lastPh = 0; u.slam = false; },
       press(u, x, y) { if (u.cdA <= 0) mechSalvo(u, x, y); },
