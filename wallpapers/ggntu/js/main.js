@@ -282,7 +282,7 @@ var GW = window.GW || (window.GW = {});
       case 'fps': cfg.fps = (val | 0) === 1 ? 30 : 60; break;
       case 'crew': if (GW.chars) { GW.chars.enabled = !!val; if (!val) GW.actors.students = GW.actors.students.filter(s => !s.ch); } break;
       case 'location': {
-        const ids = ['ggntu', 'city', 'shaiba', 'mall'];
+        const ids = ['ggntu', 'city', 'shaiba', 'mall', 'sea', 'arena', 'flowers', 'ggntu_hall', 'shaiba_studio'];
         cfg.sceneCycle = (val | 0) === ids.length;
         const id = ids[val | 0];
         if (id && id !== cfg.scene && GW.scenes[id]) GW.setScene(id);

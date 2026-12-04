@@ -75,12 +75,11 @@ var GW = window.GW || (window.GW = {});
     return canvasFrom(w, h, o => { for (let y = 0; y < h; y++) for (let x = 0; x < rows[y].length; x++) { const v = pal[rows[y][x]]; if (v) o.set(x, y, hx(v)); } });
   }
   // a soft round light, drawn with 'lighter'
-  function glowCan(w, h, rgb, a) {
-    const c = mk(w, h);
-    const g = c.x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) / 2);
+  function glowCan(w, h, rgb, a) { // elliptical soft glow, drawn once
+    const c = mk(w, h), x = c.x;
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, 1);
     g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.45, `rgba(${rgb},${a * 0.35})`); g.addColorStop(1, `rgba(${rgb},0)`);
-    c.x.save(); c.x.translate(w / 2, h / 2); c.x.scale(1, h / Math.max(w, h) * (w > h ? 1 : 1)); c.x.translate(-w / 2, -h / 2);
-    c.x.fillStyle = g; c.x.fillRect(0, 0, w, h); c.x.restore();
+    x.save(); x.translate(w / 2, h / 2); x.scale(w / 2, h / 2); x.fillStyle = g; x.fillRect(-1, -1, 2, 2); x.restore();
     return c.c;
   }
   const fillOf = {};
@@ -236,6 +235,111 @@ var GW = window.GW || (window.GW = {});
     const f = scene && DOORS[scene.id];
     if (f) { const arr = f(GW.world.L, scene) || []; for (const d of arr) doors.push(d); }
     if (doors.length) hint = addDoorHint();
+  }
+
+  // a live screen drawn over a destructible panel: holes shot into the panel stay holes
+  function screenMask(R) {
+    const c = mk(R.w, R.h), runs = new Int16Array(R.h * (R.w + 2) * 3);
+    return {
+      can: c.c, x: c.x, n: 0, frac: 1,
+      scan() {
+        const Wd = GW.world; let solid = 0, n = 0;
+        for (let y = 0; y < R.h; y++) {
+          let st = -1;
+          for (let x = 0; x <= R.w; x++) {
+            const on = x < R.w && Wd.frontSolidAt(R.x + x, R.y + y);
+            if (on) solid++;
+            if (!on && x < R.w) { if (st < 0) st = x; } else if (st >= 0) { runs[n++] = st; runs[n++] = y; runs[n++] = x - st; st = -1; }
+          }
+        }
+        this.n = n; this.frac = solid / (R.w * R.h);
+        return this.frac;
+      },
+      punch() { for (let k = 0; k < this.n; k += 3) this.x.clearRect(runs[k], runs[k + 1], runs[k + 2], 1); },
+    };
+  }
+
+  // ---------- hanging things ----------
+  // Lamps and chandeliers hanging from a ceiling are not drawn into the destructible layer:
+  // world.js stressFlood keeps 4 cost buckets while a diagonal step down costs 4, so anything
+  // below a ceiling counts as unsupported and drops at the first damage anywhere. They are
+  // entities instead: they swing on nearby blasts, get torn off by close ones, fall when the
+  // ceiling pixel they hang from is gone, break on the floor and come back with the rebuild.
+  // can: the sprite (attach point at ox, 0), lit: its emissive pixels, rest: rows lying on the floor.
+  function hangSprite(w, h, fn) {
+    const p = painter(w, h), pl = painter(w, h);
+    fn(pen(w, h, p, pl));
+    const c = mk(w, h); c.x.putImageData(p.img, 0, 0);
+    let any = false; for (let i = 0; i < pl.p.length; i++) if (pl.p[i]) { any = true; break; }
+    const l = any ? mk(w, h) : null; if (l) l.x.putImageData(pl.img, 0, 0);
+    const cols = []; for (let i = 0; i < p.p.length && cols.length < 32; i += 7) if (p.p[i] >>> 24) cols.push(p.p[i]);
+    return { can: c.c, lit: l && l.c, w, h, cols };
+  }
+  function hanger(x, y, S, o) {
+    o = o || {};
+    const len = Math.max(6, S.h), K = 420 / len, Wd = GW.world;
+    const rest = o.rest || [0, S.h];
+    return ent({
+      k: 'hanger', x0: x, y0: y, x, y, st: 'hang', a: 0, va: 0, vx: 0, vy: 0, chk: rnd(0, 0.25), ly: 0, ra: 0,
+      reset() { this.st = 'hang'; this.x = this.x0; this.y = this.y0; this.a = 0; this.va = 0; },
+      drop(vx) {
+        if (this.st !== 'hang') return;
+        this.st = 'fall'; this.vx = vx || rnd(-10, 10); this.vy = 0; this.va = (o.rigid ? 0.3 : 1) * (this.va + rnd(-1, 1));
+        if (o.glass) tone({ type: 'triangle', f0: 2400, f1: 1800, dur: 0.12, gain: 0.03, pan: pan(x) });
+      },
+      update(dt) {
+        dt *= TS();
+        if (this.st === 'hang') {
+          if (!o.rigid) { this.va += (-K * Math.sin(this.a) - 0.7 * this.va) * dt; this.a += this.va * dt; }
+          if ((this.chk -= dt) <= 0) { this.chk = 0.25; if (!Wd.frontSolidAt(this.x0, this.y0 - 1)) this.drop(); }
+        } else if (this.st === 'fall') {
+          const by0 = Math.round(this.y + S.h);
+          this.vy += 420 * dt; this.x += this.vx * dt; this.y += this.vy * dt; this.a += this.va * dt;
+          const bx = Math.round(this.x), by = Math.round(this.y + S.h);
+          const floor = Wd.heapTop ? Math.min(Wd.L.gy, Wd.heapTop[clamp(bx, 0, Wd.L.W - 1)]) : Wd.L.gy;
+          // lands on the floor or on top of something (not on the face of a cabinet it overlaps)
+          for (let yy = Math.max(by0 + 1, this.y0 + S.h + 4); yy <= Math.min(by, floor - 1); yy++) {
+            if (Wd.frontSolidAt(bx, yy) && !Wd.frontSolidAt(bx, yy - 3)) { this.y = yy - S.h; this.land(yy); return true; }
+          }
+          if (by >= floor) this.land(floor);
+        }
+        return true;
+      },
+      land(by) {
+        this.st = 'down'; this.ly = by; this.ra = (Math.random() < 0.5 ? -1 : 1) * (o.rigid ? rnd(0.02, 0.1) : rnd(0.05, 0.25));
+        const n = o.glass ? 22 : 8;
+        for (let k = 0; k < n && GW.fx; k++) GW.fx.debris(this.x + rnd(-S.w / 2, S.w / 2), by - rnd(1, 5), rnd(-40, 40), rnd(-70, -10), S.cols[(Math.random() * S.cols.length) | 0] || hx('#ffffff'), null);
+        if (o.glass && GW.sfx && GW.sfx.glass) GW.sfx.glass(this.x); else if (GW.sfx) GW.sfx.thud(this.x);
+        if (o.glass) noise({ type: 'highpass', f0: 5000, f1: 2500, dur: 0.35, gain: 0.08, pan: pan(this.x) });
+        // whatever it lands on gets a fright, not a scratch
+        emit(this.x, by - 4, 8, 70, 0);
+        quietly(() => GW.actors && GW.actors.blast && GW.actors.blast(this.x, by - 2, 10, 60, { soft: true }));
+      },
+      onBlast(bx, by, r, power, core) {
+        if (this.st !== 'hang') return;
+        const cy = this.y0 + S.h * 0.6, d = Math.hypot(bx - this.x0, by - cy), reach = r + Math.max(S.w, S.h) * 0.5 + 4;
+        if (d > reach + 30) return;
+        const dir = bx < this.x0 ? 1 : -1;
+        if (core > 0 && d < reach) this.drop(dir * (15 + power * 0.12));
+        else if (core === 0 && d < S.w * 0.5 + 3) { this.va += dir * 2.5; if (o.glass && Math.random() < 0.3) this.drop(dir * 20); else if (o.glass) tone({ type: 'triangle', f0: 3000, f1: 2600, dur: 0.06, gain: 0.02, pan: pan(this.x0) }); }
+        else this.va += dir * Math.min(2, power * (1 - d / (reach + 30)) / 70);
+      },
+      onRebuild() { this.reset(); },
+      draw(ctx) {
+        if (this.st === 'down') {
+          ctx.save(); ctx.translate(Math.round(this.x), this.ly); ctx.rotate(this.ra);
+          ctx.drawImage(S.can, 0, rest[0], S.w, rest[1], -Math.round(S.w / 2), -rest[1], S.w, rest[1]);
+          ctx.restore(); return;
+        }
+        if (Math.abs(this.a) < 0.02) { ctx.drawImage(S.can, Math.round(this.x) - o.ox, Math.round(this.y)); return; }
+        ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.a); ctx.drawImage(S.can, -o.ox, 0); ctx.restore();
+      },
+      drawE(ctx) {
+        if (!S.lit || this.st !== 'hang') return;
+        if (Math.abs(this.a) < 0.02) { ctx.drawImage(S.lit, Math.round(this.x) - o.ox, Math.round(this.y)); return; }
+        ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(this.a); ctx.drawImage(S.lit, -o.ox, 0); ctx.restore();
+      },
+    });
   }
   (GW.onSceneReady || (GW.onSceneReady = [])).push(onReady);
   // in case the list was replaced after this file loaded
@@ -827,7 +931,7 @@ var GW = window.GW || (window.GW = {});
     for (let i = 0; i < 80; i++) { seats[i * 2] = (rnd(0, L.W)) | 0; seats[i * 2 + 1] = (i % 2 ? rnd(b.upTop, b.vipY) : rnd(b.lowTop, b.wallY)) | 0; }
     const LINES = [['ПЕНАЛЬТИ!', 'PENALTY!'], ['СУДЬЯ!', 'REF!'], ['ОФСАЙД!', 'OFFSIDE!'], ['КАРТОЧКУ ЕМУ!', 'CARD HIM!']];
     return ent({
-      k: 'match', x: cx, y: gy + 30, s0: 0, s1: 0, pause: 0, cheer: 0, cheerTeam: 0, skcd: 0, outT: 0, last: 0,
+      k: 'match', ball, pl, x: cx, y: gy + 30, s0: 0, s1: 0, pause: 0, cheer: 0, cheerTeam: 0, skcd: 0, outT: 0, last: 0,
       kickoff(team) {
         ball.x = cx; ball.y = gy + 30; ball.z = 0; ball.vx = ball.vy = ball.vz = 0; ball.px = cx;
         for (const p of pl) if (p.state === 'play' || p.state === 'cheer') { p.state = 'play'; }
@@ -1397,5 +1501,622 @@ var GW = window.GW || (window.GW = {});
     });
   }
 
-  // @@SCENES@@
+  // ======================= ХОЛЛ ГГНТУ (interior) =======================
+  // The main hall of the main building (Isaeva 100, opened 2021), after the university's photos:
+  // white walls, big round white arches, tall windows with black mullions, galleries with glass
+  // balustrades, black linear pendant lamps, «НЕСТОЛОВАЯ» counter, «VIP ЗОНА», an LED screen,
+  // turnstiles to the staircase, a glossy white floor with the black skyline inlay and «1920».
+  SC.ggntu_hall = { id: 'ggntu_hall', ru: 'ХОЛЛ ГГНТУ', en: 'GSTOU HALL', indoor: true, props: { noCars: true } };
+  SC.ggntu_hall.layout = function (L) {
+    const cx = L.cx = Math.round(L.playW / 2), gy = L.gy;
+    const b = L.b = { cx, bx0: 0, bx1: L.W, ax0: cx - 12, ax1: cx + 12, top: 0 };
+    b.doorX0 = cx - 9; b.doorX1 = cx + 9;
+    b.ceil = 12; b.gal1 = gy - 60; b.gal2 = gy - 114;
+    b.p1 = Math.round(L.playW * 0.33) - 4; b.p2 = Math.round(L.playW * 0.67) - 4; b.p3 = L.playW - 8;
+    b.exitX0 = 12; b.exitX1 = 30;
+    b.scr = { x: b.p2 + 24, y: gy - 66, w: 84, h: 44 };
+  };
+  function bays(b) { return [[8, b.p1], [b.p1 + 8, b.p2], [b.p2 + 8, b.p3]]; }
+  SC.ggntu_hall.staticBg = function (L, pb, pl) {
+    const o = penL(L, pb, pl), gy = L.gy, b = L.b, W = L.W;
+    // white walls, a touch darker low down
+    for (let y = 0; y < gy; y++) { const c = U.lerpHex('#f3f4f3', '#e4e6e5', y / gy); const v = rgba32(c[0] | 0, c[1] | 0, c[2] | 0); for (let x = 0; x < W; x++) o.set(x, y, v); }
+    const blk = hx('#1c1d1f'), glass = hx('#d9e9f3'), glass2 = hx('#c6deec'), glassH = hx('#eef7fc');
+    // tall arched windows with black mullions on the upper level, one per bay
+    for (const [a0, a1] of bays(b)) {
+      const wx0 = a0 + 16, wx1 = a1 - 16, wc = (wx0 + wx1) / 2, wr = (wx1 - wx0) / 2, wtop = b.ceil + 18 + wr * 0.35;
+      for (let y = b.ceil + 14; y < b.gal2 - 4; y++) for (let x = wx0; x <= wx1; x++) {
+        const k = (wtop - y) / (wr * 0.65);
+        if (y < wtop && (x - wc) * (x - wc) / (wr * wr) + k * k > 1) continue;
+        let c = ((x * 3 + y) % 31) < 3 ? glassH : (y % 24 < 12 ? glass : glass2);
+        if ((x - wx0) % 10 === 0 || x === wx1 || (y - b.ceil) % 14 === 0) c = blk;
+        o.set(x, y, c);
+      }
+    }
+    // galleries: slab, glass balustrade with a black rail, doors along the wall
+    for (const gyl of [b.gal2, b.gal1]) {
+      o.rect(0, gyl, W, 4, hx('#dfe2e3')); o.rect(0, gyl + 4, W, 1, hx('#b9bec2'));
+      o.rect(0, gyl - 7, W, 7, hx('#e3eef2')); o.rect(0, gyl - 8, W, 1, blk);
+      for (let x = 0; x < W; x += 12) o.rect(x, gyl - 7, 1, 7, hx('#c6d3d8'));
+    }
+    for (let x = 20; x < W; x += 46) {
+      o.rect(x, b.gal1 - 22, 8, 14, hx('#7a5a3e')); o.rect(x + 6, b.gal1 - 15, 1, 2, hx('#d8c08a'));
+      o.rect(x + 18, b.gal1 - 22, 14, 9, hx('#cfe0e8'));
+    }
+    // lettering on the upper gallery wall and the round emblem
+    const n1 = 'ГГНТУ ИМ. АКАДЕМИКА', n2 = 'М.Д. МИЛЛИОНЩИКОВА', mid = (b.p1 + 8 + b.p2) >> 1;
+    const ty = b.gal2 + 12, lx = mid - 40;
+    o.text(n1, mid - (GW.font.width(n1) >> 1) + 8, ty, '#1d2a44');
+    o.text(n2, mid - (GW.font.width(n2) >> 1) + 8, ty + 8, '#1d2a44');
+    o.ell(lx - 6, ty + 6, 7, 7, hx('#1d2a44')); o.ell(lx - 6, ty + 6, 5, 5, hx('#f3f4f3'));
+    o.rect(lx - 6, ty + 1, 1, 9, hx('#d42a30')); o.line(lx - 9, ty + 9, lx - 6, ty + 1, hx('#d42a30')); o.line(lx - 3, ty + 9, lx - 6, ty + 1, hx('#d42a30')); o.rect(lx - 8, ty + 6, 5, 1, hx('#d42a30'));
+    // ground floor: shelves of blue binders behind the counter
+    for (let y = gy - 42; y < gy - 16; y++) for (let x = 64; x < 134; x++) {
+      const r = (y - (gy - 42)) % 9;
+      o.set(x, y, r === 0 ? hx('#cfd3d6') : (x % 3 === 0 ? hx('#1f3f72') : (hash2(x, y >> 3) < 0.15 ? hx('#e7e2d6') : hx('#2b4f8a'))));
+    }
+    // the staircase up behind the turnstiles
+    const s0 = b.cx - 34, s1 = b.cx + 34;
+    for (let x = s0; x < s1; x++) {
+      const k = (x - s0) / (s1 - s0), yTop = Math.round(gy - 4 - k * (gy - b.gal1 - 6));
+      for (let y = yTop; y < gy; y++) o.set(x, y, (y - yTop) < 2 ? hx('#ffffff') : ((y - yTop) % 4 === 0 ? hx('#d5d9db') : hx('#e9ebeb')));
+      o.set(x, yTop - 6, blk);
+      if (x % 8 === 0) o.rect(x, yTop - 6, 1, 6, hx('#9aa1a7'));
+    }
+    // lift doors on the right
+    o.rect(b.p3 - 40, gy - 30, 22, 30, hx('#aeb5bb')); o.rect(b.p3 - 30, gy - 30, 1, 30, hx('#7c848b'));
+    o.rect(b.p3 - 36, gy - 34, 14, 3, hx('#1c1d1f')); o.lit(b.p3 - 31, gy - 33, hx('#ff5a3a'));
+  };
+  SC.ggntu_hall.front = function (L, pb, pl) {
+    const o = penL(L, pb, pl), gy = L.gy, b = L.b, W = L.W, cx = b.cx;
+    const white = hx('#f6f7f6'), whiteS = hx('#e2e5e5'), whiteD = hx('#c9cdce'), blk = hx('#1b1c1e');
+    // ceiling slab with recessed light panels
+    o.rect(0, 0, W, b.ceil, white); o.rect(0, b.ceil - 1, W, 1, whiteD);
+    for (let x = 6; x < W; x += 20) o.rect(x, 4, 8, 3, hx('#fffef6'), hx('#fffcec'));
+    // big round arches between the piers
+    for (const [a0, a1] of bays(b)) {
+      const c = (a0 + a1) / 2, R = (a1 - a0) / 2, ys = b.ceil + 4 + R;
+      for (let y = b.ceil; y <= ys; y++) for (let x = a0; x < a1; x++) {
+        const d = Math.hypot(x - c, Math.max(0, ys - y));
+        if (d < R - 5) continue;
+        o.set(x, y, d < R - 4 ? whiteD : d < R - 2 ? whiteS : white);
+      }
+    }
+    for (const px of [0, b.p1, b.p2, b.p3]) for (let y = b.ceil; y < gy; y++) for (let x = px; x < px + 8; x++) o.set(x, y, x === px ? whiteS : x === px + 7 ? whiteD : white);
+    for (let y = b.ceil; y < gy; y++) for (let x = b.p3 + 8; x < W; x++) o.set(x, y, whiteS);
+    for (const px of [0, b.p1, b.p2, b.p3]) o.rect(px - 1, gy - 3, 10, 3, whiteD);
+    // black linear pendant lamps on long cables: entities (see hanger), added in setup
+    // exit: glass revolving door with a canopy and a green sign
+    const ex0 = b.exitX0, ex1 = b.exitX1;
+    o.rect(ex0 - 2, gy - 27, ex1 - ex0 + 4, 3, hx('#2b2e33'));
+    for (let y = gy - 24; y < gy; y++) for (let x = ex0; x < ex1; x++) {
+      const i = x - ex0;
+      const c = (i === 0 || i === ex1 - ex0 - 1 || i === 9) ? hx('#2b2e33') : ((x + y) % 11 < 2 ? hx('#f2fbff') : hx('#c4dfeb'));
+      o.set(x, y, c); if (c !== hx('#2b2e33')) o.lit(x, y, hx('#eaf7ff'));
+    }
+    const ex = en() ? 'EXIT' : 'ВЫХОД', ew = GW.font.width(ex) + 4;
+    o.rect(((ex0 + ex1) >> 1) - (ew >> 1), gy - 35, ew, 7, hx('#1e8a4b'), hx('#2bd06a'));
+    o.text(ex, ((ex0 + ex1) >> 1) - (ew >> 1) + 2, gy - 34, '#ffffff', '#ffffff');
+    // VIP zone sign on a pole
+    o.rect(33, gy - 42, 33, 14, blk); o.rect(34, gy - 41, 31, 12, hx('#f6f6f4'));
+    o.text('VIP ЗОНА', 35, gy - 40, '#1b1c1e'); o.text('200+', 35, gy - 34, '#d42a30');
+    o.rect(48, gy - 28, 2, 28, hx('#3a3c40')); o.rect(44, gy - 2, 10, 2, hx('#3a3c40'));
+    // «НЕСТОЛОВАЯ»: posts, fascia with letters, a black counter with a glass display
+    const k0 = 66, k1 = 136;
+    o.rect(k0, gy - 54, 2, 54, white); o.rect(k1 - 2, gy - 54, 2, 54, white);
+    o.rect(k0, gy - 54, k1 - k0, 10, white); o.rect(k0, gy - 45, k1 - k0, 1, whiteD);
+    const t1 = 'НЕ', t2 = 'СТОЛОВАЯ', w1 = GW.font.width(t1) + 1, tws = w1 + GW.font.width(t2), sx = ((k0 + k1) >> 1) - (tws >> 1);
+    o.text(t1, sx, gy - 52, '#d42a30'); o.text(t2, sx + w1 + 1, gy - 52, '#1b1c1e');
+    o.rect(k0 + 2, gy - 23, k1 - k0 - 4, 8, hx('#d6ecf2'));
+    for (let x = k0 + 4; x < k1 - 4; x += 3) { o.set(x, gy - 18, hx(hash2(x, 3) < 0.5 ? '#c98a3e' : '#e0b56a')); o.set(x + 1, gy - 18, hx('#a8672a')); }
+    o.rect(k0 + 2, gy - 23, k1 - k0 - 4, 1, hx('#9fb5bd'));
+    o.rect(k0, gy - 15, k1 - k0, 1, hx('#d42a30'));
+    o.rect(k0, gy - 14, k1 - k0, 14, hx('#1b1b1d'));
+    // turnstiles at the stairs (the people's "door")
+    for (const tx of [cx - 9, cx - 3, cx + 3, cx + 8]) { o.rect(tx, gy - 10, 2, 10, hx('#b5bcc2')); o.rect(tx, gy - 11, 2, 1, blk); o.lit(tx, gy - 11, hx('#3cff7a')); }
+    for (let x = cx - 9; x < cx + 10; x++) for (let y = gy - 8; y < gy - 3; y++) if (!o.get(x, y)) o.set(x, y, hx('#cfe6ee'));
+    // New Year tree in December and January
+    const mo = new Date().getMonth();
+    if (mo === 11 || mo === 0) {
+      const tx = cx - 44, tb = gy - 5;
+      for (let y = gy - 50; y < tb; y++) { const hw = Math.round((y - (gy - 50)) * 0.3) + 1; for (let x = tx - hw; x <= tx + hw; x++) { o.set(x, y, hash2(x, y) < 0.2 ? hx('#2f7a3a') : hx('#1f5c2e')); if (hash2(y, x) < 0.06) { const cc = hx(['#d42a30', '#ffd23a', '#ffffff', '#3f8cff'][(hash2(x, y * 3) * 4) | 0]); o.set(x, y, cc); o.lit(x, y, cc); } } }
+      o.rect(tx - 4, tb, 9, 5, hx('#c0392b')); o.rect(tx - 4, tb + 2, 9, 1, hx('#ffd23a'));
+      o.rect(tx - 14, gy - 5, 7, 5, hx('#3f6fb0')); o.rect(tx + 8, gy - 4, 6, 4, hx('#d42a30'));
+      o.set(tx, gy - 51, hx('#ffd23a')); o.lit(tx, gy - 51, hx('#ffd23a'));
+    }
+    // white info desks with a red stripe low down
+    const d0 = cx + 30, d1 = cx + 64;
+    o.rect(d0, gy - 12, d1 - d0, 12, white); o.rect(d0, gy - 12, d1 - d0, 1, whiteD); o.rect(d0, gy - 3, d1 - d0, 1, hx('#d42a30'));
+    o.rect(d0 + 6, gy - 19, 7, 6, blk); o.rect(d0 + 9, gy - 13, 1, 1, blk); o.rect(d0 + 22, gy - 19, 7, 6, blk); o.rect(d0 + 25, gy - 13, 1, 1, blk);
+    o.rect(d0 + 7, gy - 18, 5, 4, hx('#2b5d9a'), hx('#5d8fd0')); o.rect(d0 + 23, gy - 18, 5, 4, hx('#2b5d9a'), hx('#5d8fd0'));
+    // the LED screen on its stand
+    const S = b.scr;
+    o.rect(S.x - 1, S.y - 1, S.w + 2, S.h + 2, blk);
+    o.rect(S.x, S.y, S.w, S.h, hx('#0c1a33'), hx('#123064'));
+    o.rect(S.x + 18, S.y + S.h + 1, 2, gy - S.y - S.h - 1, hx('#3a3c40')); o.rect(S.x + S.w - 20, S.y + S.h + 1, 2, gy - S.y - S.h - 1, hx('#3a3c40'));
+    o.rect(S.x + 12, gy - 2, 14, 2, hx('#3a3c40')); o.rect(S.x + S.w - 26, gy - 2, 14, 2, hx('#3a3c40'));
+    // black chairs
+    for (const chx of [b.p3 - 14, b.p3 - 6]) { o.rect(chx, gy - 7, 5, 1, blk); o.rect(chx + 4, gy - 12, 1, 6, blk); o.rect(chx, gy - 6, 1, 6, blk); o.rect(chx + 4, gy - 6, 1, 6, blk); }
+  };
+  SC.ggntu_hall.ground = function (L, p) {
+    const o = pen(L.W, L.H, p, null), gy = L.gy, b = L.b, cx = b.cx;
+    for (let y = gy; y < L.H; y++) {
+      const r = y - gy;
+      for (let x = 0; x < L.W; x++) {
+        let c = hx(r % 14 === 0 ? '#dcdedd' : '#eaebea');
+        // glossy floor: reflections of the piers and the counter
+        const px = [0, b.p1, b.p2, b.p3].some(v => x >= v && x < v + 8);
+        if (r < 16 && px) c = hx(r % 2 ? '#f7f8f8' : '#f1f2f2');
+        if (r < 8 && x >= 66 && x < 136) c = hx(r % 2 ? '#c4c6c8' : '#d2d4d5');
+        o.set(x, y, c);
+      }
+    }
+    // black skyline inlay: towers, a derrick, the university building
+    const ix0 = cx - 70, ix1 = cx + 110, base = gy + 34;
+    for (let x = ix0; x < ix1; x++) {
+      const u = x - ix0;
+      let h = 3 + ((hash2(u >> 3, 7) * 5) | 0);
+      if (u > 20 && u < 30) h = 12 + (u > 23 && u < 27 ? 4 : 0);
+      if (u > 34 && u < 40) h = 16;
+      if (u > 44 && u < 52) h = 10;
+      if (u >= 70 && u < 76) h = 14 - Math.abs(u - 73) * 3;
+      if (u > 96 && u < 140) h = 8 + (u > 112 && u < 124 ? 5 : 0);
+      for (let y = base - h; y < base; y++) o.set(x, y, hx('#1b1c1e'));
+    }
+    o.line(ix0 + 73, base - 15, ix0 + 70, base - 1, hx('#1b1c1e')); o.line(ix0 + 73, base - 15, ix0 + 76, base - 1, hx('#1b1c1e'));
+    o.rect(ix0, base, ix1 - ix0, 1, hx('#1b1c1e'));
+    // round emblem with the founding year
+    const ex = cx - 110, ey = gy + 41;
+    for (let k = 0; k < 720; k++) { const a = k / 720 * TAU; for (let t = 0; t < 3; t++) o.set(Math.round(ex + Math.cos(a) * (24 - t)), Math.round(ey + Math.sin(a) * (8 - t * 0.4)), hx('#1b1c1e')); }
+    o.text('1920', ex - 7, ey - 2, '#d42a30');
+  };
+  SC.ggntu_hall.setup = function (L) {
+    hookOnce();
+    const b = L.b;
+    // potted trees stay as planters, no street lamps indoors
+    let n = 0;
+    stripProps(p => p.k === 'tree' && n++ < 3 && p.x > 40 && Math.abs(p.x - b.cx) > 50 && (p.planter = true));
+    vending(L, b.p2 + 14, L.gy + 3, 'coffee');
+    hallScreen(L);
+    // black linear pendant lamps on long cables, hung from the arches
+    for (const [a0, a1] of bays(b)) {
+      const c = (a0 + a1) / 2, R = (a1 - a0) / 2, ys = b.ceil + 4 + R;
+      for (const [dx, ly] of [[-28, 78], [0, 64], [28, 92]]) {
+        const lx = Math.round(c + dx), yTop = Math.round(ys - Math.sqrt(Math.max(0, (R - 5) * (R - 5) - dx * dx)));
+        const h = ly + 2 - yTop, key = 'pend' + h;
+        const S = SPR[key] || (SPR[key] = hangSprite(19, h, o => {
+          o.rect(9, 0, 1, h - 2, hx('#3a3c40')); o.rect(0, h - 2, 19, 2, hx('#1b1c1e'));
+          for (let x = 1; x <= 17; x++) o.lit(x, h - 1, hx('#fff8e2'));
+        }));
+        hanger(lx, yTop, S, { ox: 9, rest: [h - 2, 2] });
+      }
+    }
+  };
+  // the LED screen cycles slides while it is intact
+  function hallScreen(L) {
+    const S = L.b.scr, Wd = GW.world, w = S.w - 2, h = S.h - 2;
+    const sky = (o, top, bot) => { for (let y = 0; y < h; y++) { const c = U.lerpHex(top, bot, y / h); o.rect(0, y, w, 1, rgba32(c[0] | 0, c[1] | 0, c[2] | 0)); } };
+    const towers = (o, c) => { for (const [x0, ww, hh] of [[6, 7, 26], [15, 6, 20], [23, 6, 23], [56, 8, 18], [66, 5, 24]]) o.rect(x0, h - hh, ww, hh, hx(c)); };
+    const slides = [
+      canvasFrom(w, h, o => { sky(o, '#1b3f7a', '#6fa2d8'); towers(o, '#e8eef6'); for (let x = 0; x < w; x += 3) o.set(x, h - 1, hx('#ffffff')); o.textS('2026', (w - GW.font.width('2026') * 3) >> 1, 8, 3, hx('#ffffff')); }),
+      canvasFrom(w, h, o => { o.rect(0, 0, w, h, hx('#1d2a44')); o.rect(0, h - 6, w, 6, hx('#d42a30')); o.textS('ГГНТУ', (w - GW.font.width('ГГНТУ') * 3) >> 1, 7, 3, hx('#ffffff')); const s = 'С 1920 ГОДА'; o.text(s, (w - GW.font.width(s)) >> 1, 26, '#ffe14a'); }),
+      canvasFrom(w, h, o => { sky(o, '#0f5b5e', '#1f8a7a'); const a = 'ДОБРО', c = 'ПОЖАЛОВАТЬ!'; o.textS(a, (w - GW.font.width(a) * 2) >> 1, 6, 2, hx('#ffffff')); o.text(c, (w - GW.font.width(c)) >> 1, 20, '#ffffff'); o.text('WELCOME', (w - GW.font.width('WELCOME')) >> 1, 30, '#9ff0d8'); }),
+    ];
+    return ent({
+      k: 'hallscreen', x: S.x, y: S.y, i: 0, t: 0, ok: true, chk: 0,
+      update(dt) {
+        this.t += dt;
+        if (this.t > 6) { this.t = 0; this.i = (this.i + 1) % slides.length; }
+        if ((this.chk -= dt) <= 0) { this.chk = 0.4; let n = 0; for (let k = 0; k < 8; k++) if (Wd.frontSolidAt(S.x + 4 + k * 10, S.y + 4 + (k % 4) * 10)) n++; this.ok = n >= 7; }
+        return true;
+      },
+      drawE(ctx) {
+        if (!this.ok) return;
+        const wipe = Math.min(1, this.t * 3), nx = (this.i + slides.length - 1) % slides.length;
+        ctx.globalAlpha = 0.92;
+        if (wipe < 1) {
+          const cw = Math.round(w * wipe);
+          ctx.drawImage(slides[nx], cw, 0, w - cw, h, S.x + 1 + cw, S.y + 1, w - cw, h);
+          if (cw > 0) ctx.drawImage(slides[this.i], 0, 0, cw, h, S.x + 1, S.y + 1, cw, h);
+        } else ctx.drawImage(slides[this.i], S.x + 1, S.y + 1);
+        ctx.globalAlpha = 1;
+      },
+    });
+  }
+
+  // ======================= СТУДИЯ В «ШАЙБЕ» (interior) =======================
+  // A 16th-floor studio, after a photo: cut out of the tower's blue glass lattice like a doll's
+  // house. Dark doorway, white kitchen with a wood backsplash, wall AC, crystal chandelier, dark grey
+  // sofa bed with two guys gaming, a big TV on a low stand with a white console, a PC with a red
+  // light, a desk with a monitor (code) and keyboard, a chair with a black jacket, glossy marble.
+  SC.shaiba_studio = { id: 'shaiba_studio', ru: 'СТУДИЯ В ШАЙБЕ', en: 'SHAIBA STUDIO', indoor: true, props: { noCars: true } };
+  SC.shaiba_studio.layout = function (L) {
+    const gy = L.gy, x0 = 12, x1 = L.playW - 8;
+    const b = L.b = { bx0: x0, bx1: x1, x0, x1, ceil: gy - 100, top: gy - 108 };
+    b.exitX0 = x0 + 4; b.exitX1 = x0 + 32;
+    b.cx = L.cx = (b.exitX0 + b.exitX1) >> 1;
+    b.ax0 = b.exitX0; b.ax1 = b.exitX1; b.doorX0 = b.exitX0; b.doorX1 = b.exitX1;
+    b.kit0 = x0 + 38; b.kit1 = x0 + 140;
+    b.sofa0 = x0 + 150; b.sofa1 = x0 + 262;
+    b.chand = Math.round((x0 + x1) / 2) - 8;
+    b.pc = x1 - 152; b.stand0 = x1 - 140; b.stand1 = x1 - 68;
+    b.tv = { x: x1 - 132, y: gy - 50, w: 58, h: 33 };
+    b.desk0 = x1 - 48; b.desk1 = x1 - 6;
+    b.mon = { x: x1 - 36, y: gy - 44, w: 20, h: 13 };
+    b.chair = x1 - 62;
+  };
+  // the tower's facade at this scale: big diamonds of a white lattice over blue glass
+  function latticeAt(o, x, y, oy) {
+    const u = x, v = y - oy;
+    const a = u + v * 0.62, c2 = -u + v * 0.62;
+    const p1 = ((a % 44) + 44) % 44, p2 = ((c2 % 44) + 44) % 44;
+    if (p1 < 2 || p2 < 2) { o.set(x, y, hx('#cbd5de')); return; }
+    const g = clamp(0.35 + (y % 100) / 220, 0, 1);
+    let c = rgba32(lerp(40, 70, g) | 0, lerp(78, 112, g) | 0, lerp(124, 168, g) | 0);
+    if ((((x - y * 0.55) % 53) + 53) % 53 < 4) c = rgba32(lerp(80, 110, g) | 0, lerp(116, 150, g) | 0, lerp(166, 200, g) | 0);
+    const ci = Math.floor(a / 44), cj = Math.floor(c2 / 44);
+    o.set(x, y, c);
+    if (hash2(ci + 50, cj + 50) < 0.18) o.set(x, y, mix32(c, 1.12));
+  }
+  // the game on the TV: a sunny palm street, periodic in x (period 96) so it scrolls
+  function gamePx(x, y, h) {
+    const xm = ((x % 96) + 96) % 96;
+    if (y >= h * 0.68) { const r = y - Math.round(h * 0.68); if (r === Math.round(h * 0.16) && (xm % 12) < 6) return '#f2f2ea'; return r === 0 ? '#2d3035' : '#4a4d52'; }
+    if (y >= h * 0.6) return y === Math.ceil(h * 0.6) ? '#b9b0a0' : '#d8d0c0';
+    const px = xm % 32;
+    if (px >= 6 && px <= 7 && y > h * 0.22) return '#7a5a3a';
+    if (y > h * 0.12 && y < h * 0.3 && Math.abs(px - 6.5) < 6 - Math.abs(y - h * 0.2) * 0.9) return (x + y) % 3 ? '#3f9a48' : '#2c7a36';
+    const bh = h * (0.25 + 0.2 * hash2((xm / 16) | 0, 3));
+    if (y > h * 0.6 - bh) { const k = hash2((xm / 16) | 0, 5); const col = k < 0.33 ? '#f2c6a0' : k < 0.66 ? '#e8d7b0' : '#9fd0c8'; return (xm % 4 === 1 && y % 4 === 1) ? '#5d7f9c' : col; }
+    const k = y / (h * 0.6);
+    return k < 0.5 ? '#5aa8e6' : '#9fd1ee';
+  }
+  SC.shaiba_studio.staticBg = function (L, pb, pl) {
+    const o = penL(L, pb, pl), gy = L.gy, b = L.b, W = L.W;
+    for (let y = 0; y < gy; y++) { const c = U.lerpHex('#070b1c', '#1d2546', y / gy); const v = rgba32(c[0] | 0, c[1] | 0, c[2] | 0); for (let x = 0; x < W; x++) o.set(x, y, v); }
+    for (let y = b.ceil; y < gy; y++) for (let x = b.x0; x < b.x1; x++) {
+      const k = clamp(1 - Math.abs(x - (b.tv.x + b.tv.w / 2)) / 190, 0, 1) * 0.55 + clamp(1 - Math.abs(y - (b.tv.y + 10)) / 120, 0, 1) * 0.1;
+      const c = U.lerpHex('#3e4045', '#5b6572', k);
+      o.set(x, y, rgba32(c[0] | 0, c[1] | 0, c[2] | 0));
+    }
+    o.rect(b.x0, gy - 3, b.x1 - b.x0, 3, hx('#2a2b2f'));
+    o.rect(b.exitX1 + 4, gy - 42, 3, 4, hx('#cfd2d4'));
+  };
+  SC.shaiba_studio.front = function (L, pb, pl) {
+    const o = penL(L, pb, pl), gy = L.gy, b = L.b, W = L.W, x0 = b.x0, x1 = b.x1, ce = b.ceil;
+    // facade around the cut-away room, slab edges, the cut walls
+    for (let y = 0; y < gy; y++) for (let x = 0; x < W; x++) { if (y >= ce - 7 && x >= x0 - 4 && x < x1 + 4) continue; latticeAt(o, x, y, ce); }
+    for (let fy = ce - 107; fy > -4; fy -= 100) o.rect(0, fy, W, 4, hx('#dde1e4'));
+    o.rect(x0 - 4, ce - 7, x1 - x0 + 8, 7, hx('#d9dcde')); o.rect(x0, ce - 1, x1 - x0, 1, hx('#9aa0a5'));
+    o.rect(x0 - 4, ce, 4, gy - ce, hx('#d9dcde')); o.rect(x1, ce, 4, gy - ce, hx('#d9dcde'));
+    o.rect(x0 - 1, ce, 1, gy - ce, hx('#9aa0a5')); o.rect(x1, ce, 1, gy - ce, hx('#b9bec2'));
+    // dark doorway (the way out)
+    const d0 = b.exitX0, d1 = b.exitX1, dTop = gy - 70;
+    o.rect(d0 - 2, dTop - 2, d1 - d0 + 4, gy - dTop + 2, hx('#7d8086'));
+    o.rect(d0, dTop, d1 - d0, gy - dTop, hx('#08090b'));
+    for (let y = gy - 12; y < gy; y++) for (let x = d0 + 2; x < d1 - 2; x++) if ((x + y) % 3 === 0) o.set(x, y, hx('#15171b'));
+    o.rect(d1 - 6, gy - 36, 2, 1, hx('#6a6d72'));
+    // kitchen: white lower and upper cabinets, black handles, wood backsplash, sink
+    const k0 = b.kit0, k1 = b.kit1, cw = hx('#e9e9e5'), cwD = hx('#c9c9c4'), hand = hx('#151515');
+    o.rect(k0, gy - 28, k1 - k0, 28, cw);
+    for (let x = k0; x < k1 - 14; x += 17) { o.rect(x, gy - 28, 1, 25, cwD); o.rect(x + 3, gy - 25, 1, 6, hand); }
+    o.rect(k0, gy - 16, k1 - k0 - 14, 1, cwD);
+    o.rect(k0, gy - 3, k1 - k0, 3, hx('#2a2a2c'));
+    o.rect(k0 - 1, gy - 30, k1 - k0 - 12, 2, hx('#6a4a2e'));
+    for (let y = gy - 52; y < gy - 30; y++) for (let x = k0; x < k1 - 14; x++) o.set(x, y, ((y * 3 + (x >> 4)) % 5 === 0) ? hx('#6a4b30') : (hash2(x >> 2, y) < 0.2 ? hx('#8a6442') : hx('#7b5838')));
+    o.rect(k0 + 22, gy - 30, 16, 1, hx('#9aa0a6'));
+    o.rect(k0 + 30, gy - 40, 1, 10, hx('#b5bbc0')); o.rect(k0 + 30, gy - 41, 6, 1, hx('#b5bbc0')); o.rect(k0 + 35, gy - 40, 1, 2, hx('#b5bbc0'));
+    o.rect(k0 + 50, gy - 37, 2, 7, hx('#c8202a')); o.rect(k0 + 50, gy - 38, 2, 1, hx('#f2f2f2'));
+    o.rect(k0 + 58, gy - 35, 9, 5, hx('#e8e6e0')); o.rect(k0 + 59, gy - 36, 7, 1, hx('#f6f5f2'));
+    o.rect(k0 + 72, gy - 34, 6, 4, hx('#2b2d31'));
+    o.rect(k0, ce, k1 - k0 - 14, gy - 52 - ce, cw);
+    for (let x = k0; x < k1 - 14; x += 22) { o.rect(x, ce, 1, gy - 52 - ce, cwD); if (x + 20 < k1 - 14) { o.rect(x + 18, gy - 60, 1, 6, hand); o.rect(x + 21, gy - 60, 1, 6, hand); } }
+    o.rect(k0, gy - 53, k1 - k0 - 14, 1, cwD); o.rect(k0, gy - 86, k1 - k0 - 14, 1, cwD);
+    o.rect(k1 - 14, ce, 14, gy - ce, cw); o.rect(k1 - 14, ce, 1, gy - ce, cwD); o.rect(k1 - 11, gy - 50, 1, 9, hand); o.rect(k1 - 11, gy - 24, 1, 6, hand); o.rect(k1 - 14, gy - 86, 14, 1, cwD);
+    // the sconce, the AC and the chandelier hang from the ceiling: entities, see hanger()
+    // sofa bed (faces the TV on the right): backrest, unfolded mattress, base, pillows, blanket
+    const s0 = b.sofa0, s1 = b.sofa1, sf = hx('#3b414c'), sfL = hx('#4d5562'), sfD = hx('#2b3039'), sfDD = hx('#22262d');
+    for (let y = gy - 46; y < gy - 12; y++) for (let x = s0; x < s0 + 11; x++) { if (y < gy - 43 && (x === s0 || x === s0 + 10)) continue; o.set(x, y, x < s0 + 2 ? sfL : sf); }
+    for (let y = gy - 24; y < gy - 12; y++) for (let x = s0 + 11; x < s1; x++) { const r = y - (gy - 24); o.set(x, y, r === 0 ? sfL : r === 6 ? sfD : (x === s1 - 1 ? sfD : sf)); }
+    o.rect(s0, gy - 12, s1 - s0, 9, sfD); o.rect(s0, gy - 12, s1 - s0, 1, sfDD);
+    o.rect(s0 + 3, gy - 3, 3, 3, hx('#111111')); o.rect(s1 - 6, gy - 3, 3, 3, hx('#111111'));
+    o.ell(s0 + 16, gy - 31, 6, 7, hx('#5f6672')); o.ell(s0 + 16, gy - 31, 4, 5, hx('#6d7480'));
+    o.ell(s1 - 22, gy - 27, 9, 3, hx('#5f6672'));
+    for (let x = s0 + 92; x < s1 - 3; x++) { const h = 2 + Math.round(Math.sin((x - s0) * 0.4)); o.rect(x, gy - 24 - h, 1, h, hx('#69717e')); }
+    o.rect(s0 + 84, gy - 25, 5, 1, hx('#0b0b0c'));
+    // PC tower with a red light
+    const pc = b.pc;
+    o.rect(pc, gy - 30, 10, 30, hx('#141518')); o.rect(pc + 1, gy - 28, 8, 18, hx('#1f2126'));
+    for (let y = gy - 27; y < gy - 11; y += 2) o.rect(pc + 2, y, 6, 1, hx('#2b2e33'));
+    o.set(pc + 2, gy - 6, hx('#ff2a2a')); o.lit(pc + 2, gy - 6, hx('#ff2a2a'));
+    // low TV stand, white console with a blue light, the big TV
+    const t0 = b.stand0, t1 = b.stand1;
+    o.rect(t0, gy - 14, t1 - t0, 11, hx('#5c5f66')); o.rect(t0, gy - 14, t1 - t0, 1, hx('#7a7e86')); o.rect(t0 + 2, gy - 9, t1 - t0 - 4, 1, hx('#45484e'));
+    o.rect(t0 + 2, gy - 3, 2, 3, hx('#2a2b2e')); o.rect(t1 - 4, gy - 3, 2, 3, hx('#2a2b2e'));
+    o.rect(t0 + 3, gy - 32, 6, 18, hx('#f1f2f3')); o.rect(t0 + 5, gy - 32, 2, 18, hx('#1b1c1f')); o.rect(t0 + 3, gy - 32, 1, 18, hx('#d7dadd'));
+    o.set(t0 + 4, gy - 15, hx('#3b6bff')); o.lit(t0 + 4, gy - 15, hx('#3b6bff'));
+    o.rect(t1 - 16, gy - 15, 7, 1, hx('#2f6aa0')); o.rect(t1 - 8, gy - 15, 4, 1, hx('#e8e8e4'));
+    const T = b.tv;
+    o.rect(T.x - 1, T.y - 1, T.w + 2, T.h + 2, hx('#0b0b0d'));
+    o.rect(T.x + (T.w >> 1) - 1, T.y + T.h + 1, 3, gy - 14 - (T.y + T.h + 1), hx('#222326'));
+    o.rect(T.x + (T.w >> 1) - 8, gy - 15, 17, 1, hx('#222326'));
+    for (let y = 0; y < T.h; y++) for (let x = 0; x < T.w; x++) { const c = hx(gamePx(x, y, T.h)); o.set(T.x + x, T.y + y, c); o.lit(T.x + x, T.y + y, c); }
+    // chair with a black jacket on its back, facing the desk
+    const ch = b.chair, wc = hx('#e9e9e6');
+    o.rect(ch, gy - 40, 2, 40, wc); o.rect(ch, gy - 17, 13, 2, wc); o.rect(ch + 2, gy - 18, 10, 1, hx('#8a8d92')); o.rect(ch + 11, gy - 15, 2, 15, wc);
+    for (let y = gy - 41; y < gy - 13; y++) { const w = 3 + Math.round((y - (gy - 41)) * 0.18); for (let x = ch - 3; x < ch + w; x++) o.set(x, y, (x * 3 + y) % 7 === 0 ? hx('#2a2b30') : hx('#111215')); }
+    // desk, monitor with code, white keyboard, a bottle of cola
+    const dk0 = b.desk0, dk1 = b.desk1;
+    o.rect(dk0, gy - 25, dk1 - dk0, 2, hx('#2c2d31')); o.rect(dk0, gy - 23, dk1 - dk0, 1, hx('#1b1c1e'));
+    o.rect(dk0 + 2, gy - 23, 1, 23, hx('#0f0f10')); o.rect(dk1 - 3, gy - 23, 1, 23, hx('#0f0f10'));
+    const Mn = b.mon;
+    o.rect(Mn.x - 1, Mn.y - 1, Mn.w + 2, Mn.h + 2, hx('#0b0b0d'));
+    for (let y = 0; y < Mn.h; y++) for (let x = 0; x < Mn.w; x++) { const on = y % 2 === 1 && x > 1 && x < 3 + ((hash2(y, 4) * 15) | 0) + (y % 4 === 1 ? 2 : 0); const c = hx(on ? (x < 4 ? '#ff79c6' : '#e8f0ff') : '#14181d'); o.set(Mn.x + x, Mn.y + y, c); o.lit(Mn.x + x, Mn.y + y, c); }
+    o.rect(Mn.x + (Mn.w >> 1), Mn.y + Mn.h + 1, 1, gy - 26 - (Mn.y + Mn.h + 1), hx('#1b1c1e')); o.rect(Mn.x + (Mn.w >> 1) - 3, gy - 26, 7, 1, hx('#1b1c1e'));
+    o.rect(dk0 + 5, gy - 26, 12, 1, hx('#e8e8e4')); for (let x = dk0 + 5; x < dk0 + 17; x += 2) o.set(x, gy - 26, hx('#a9aeb3'));
+    o.rect(dk1 - 9, gy - 31, 2, 6, hx('#3a1a12')); o.rect(dk1 - 9, gy - 29, 2, 1, hx('#c8202a')); o.set(dk1 - 9, gy - 32, hx('#3a1a12'));
+  };
+  SC.shaiba_studio.ground = function (L, p) {
+    const o = pen(L.W, L.H, p, null), gy = L.gy, b = L.b, T = b.tv;
+    for (let y = gy; y < L.H; y++) {
+      const r = y - gy;
+      for (let x = 0; x < L.W; x++) {
+        if (r >= 24) { latticeAt(o, x, y, gy + 24); continue; }
+        if (r >= 20) { o.set(x, y, r === 20 ? hx('#eef0f1') : hx('#c9ced2')); continue; }
+        if (x < b.x0 - 4 || x >= b.x1 + 4) { latticeAt(o, x, y, gy + 24); continue; }
+        // glossy white marble with grey veins
+        const v = Math.sin(x * 0.045 + y * 0.35 + Math.sin(x * 0.013 + y * 0.2) * 3);
+        let c = U.lerpHex('#c9cacb', '#dcdddc', r / 20);
+        if (Math.abs(v) < 0.03 && hash2(x >> 3, y) < 0.7) c = [176, 178, 181];
+        else if (Math.abs(v) < 0.09) c = [c[0] - 8, c[1] - 8, c[2] - 7];
+        // reflections: the TV's light, the dark sofa, the white kitchen
+        if (x >= T.x - 4 && x < T.x + T.w + 4 && r < 16) { const k = (1 - r / 16) * 0.45 * (1 - Math.abs(x - T.x - T.w / 2) / (T.w * 0.7)); if (k > 0) c = [lerp(c[0], 236, k), lerp(c[1], 244, k), lerp(c[2], 255, k)]; }
+        if (x >= b.sofa0 && x < b.sofa1 && r < 7) c = [lerp(c[0], 70, 0.35 * (1 - r / 7)), lerp(c[1], 76, 0.35 * (1 - r / 7)), lerp(c[2], 88, 0.35 * (1 - r / 7))];
+        o.set(x, y, rgba32(c[0] | 0, c[1] | 0, c[2] | 0));
+      }
+    }
+  };
+  SC.shaiba_studio.setup = function (L) {
+    hookOnce();
+    stripProps();
+    GW.actors.density = 0;
+    const b = L.b, ce = b.ceil, gold = hx('#c9a54a');
+    // crystal wall sconce on a cord, the wall AC, the crystal chandelier (a drum of strands)
+    if (!SPR.sconce) {
+      SPR.sconce = hangSprite(4, 28, o => {
+        o.rect(0, 0, 1, 20, hx('#3a3c40')); o.rect(0, 20, 4, 1, gold);
+        for (let k = 0; k < 4; k++) { o.rect(k, 21, 1, 5 + (k % 2) * 2, hx(k % 2 ? '#f4f4f4' : '#cfd3d8')); o.lit(k, 22, hx('#fff2d0')); }
+      });
+      SPR.ac = hangSprite(38, 11, o => {
+        o.rect(0, 0, 38, 11, hx('#f2f3f2')); o.rect(0, 10, 38, 1, hx('#c9cccd')); o.rect(3, 8, 32, 1, hx('#55585c'));
+        o.set(34, 3, hx('#3cff7a')); o.lit(34, 3, hx('#3cff7a'));
+      });
+      SPR.chand = hangSprite(35, 17, o => {
+        o.rect(17, 0, 1, 4, gold); o.rect(0, 4, 35, 2, gold);
+        for (let x = 0; x < 35; x++) {
+          const len = 5 + Math.round(5 * Math.sqrt(Math.max(0, 1 - ((x - 17) / 18) ** 2))) + (x % 2);
+          for (let y = 6; y < 6 + len; y++) { const c = (x + y) % 3 === 0 ? hx('#ffffff') : (x % 2 ? hx('#d6dade') : hx('#e9e4cf')); o.set(x, y, c); if ((x * 5 + y) % 7 === 0) o.lit(x, y, hx('#fff6dc')); }
+        }
+        o.rect(5, 10, 25, 1, gold);
+      });
+    }
+    hanger(b.kit1 + 6, ce, SPR.sconce, { ox: 0, glass: true, rest: [20, 8] });
+    hanger(b.kit1 + 35, ce, SPR.ac, { ox: 19, rigid: true });
+    hanger(b.chand, ce, SPR.chand, { ox: 17, glass: true, rest: [4, 13] });
+    studio(L);
+  };
+  const SPR = {};
+
+  // ---------- the two gamers ----------
+  const LEGS = {
+    knees: { k: [10, -7], f: [15, 1], k2: [9, -5], f2: [14, 2] },
+    long: { k: [13, -1], f: [25, 0], k2: [13, 1], f2: [25, 2] },
+    stand: { k: [1, 10], f: [1, 20], k2: [-1, 10], f2: [-1, 20] },
+    walkA: { k: [4, 9], f: [3, 20], k2: [-3, 9], f2: [-6, 19] },
+    walkB: { k: [-2, 10], f: [-3, 20], k2: [3, 9], f2: [6, 19] },
+  };
+  const ARMS = {
+    pad: { e: [6, 7], h: [11, 3], pad: true }, padHi: { e: [7, 5], h: [12, -1], pad: true },
+    up: { e: [2, -8], h: [3, -15], pad: true, both: true }, down: { e: [3, 8], h: [8, 12], pad: false },
+    swingA: { e: [3, 7], h: [6, 13], pad: false }, swingB: { e: [-1, 8], h: [-3, 14], pad: false },
+  };
+  function guyCanvas(P, legs, arms, tilt, headDy) {
+    return canvasFrom(48, 72, o => {
+      const hx0 = 20, hy0 = 46;
+      const seg = (x0, y0, x1, y1, r, c) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0))); for (let k = 0; k <= n; k++) o.ell(Math.round(x0 + (x1 - x0) * k / n), Math.round(y0 + (y1 - y0) * k / n), r, r, c); };
+      const Lg = LEGS[legs], Ar = ARMS[arms];
+      const sx = hx0 - Math.sin(tilt) * 16, sy = hy0 - Math.cos(tilt) * 16;
+      const hcx = Math.round(sx - Math.sin(tilt) * 6 + (headDy ? 2 : 0)), hcy = Math.round(sy - Math.cos(tilt) * 6 + (headDy || 0));
+      const leg = (k, f, c, sock) => {
+        seg(hx0, hy0, hx0 + k[0], hy0 + k[1], 2, c); seg(hx0 + k[0], hy0 + k[1], hx0 + f[0], hy0 + f[1], 1, c);
+        const fx = hx0 + f[0], fy = hy0 + f[1];
+        if (legs === 'long') o.rect(fx, fy - 4, 2, 4, hx(sock)); else o.rect(fx - 1, fy, 5, 2, hx(sock));
+      };
+      leg(Lg.k2, Lg.f2, mix32(hx(P.pants), 0.75), P.sockD);
+      if (Ar.both) { seg(sx, sy, sx + Ar.e[0] - 3, sy + Ar.e[1], 1, mix32(hx(P.top), 0.8)); seg(sx + Ar.e[0] - 3, sy + Ar.e[1], sx + Ar.h[0] - 4, sy + Ar.h[1], 1, mix32(hx(P.top), 0.8)); o.rect(Math.round(sx + Ar.h[0] - 5), Math.round(sy + Ar.h[1] - 1), 2, 2, hx(P.skin)); }
+      seg(hx0, hy0 - 1, sx, sy + 1, 4, hx(P.top));
+      seg(hx0 + 2, hy0 - 2, sx + 2, sy + 2, 1, hx(P.topL));
+      o.ell(Math.round(sx - Math.cos(tilt) * 3), Math.round(sy + 1), 3, 2, hx(P.top));
+      leg(Lg.k, Lg.f, hx(P.pants), P.sock);
+      seg(sx, sy - 1, hcx, hcy + 3, 1, hx(P.skin));
+      for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+        if (i * i + j * j > 26) continue;
+        const hair = j < -1 || i < -1 || (j < 1 && i < 1);
+        o.set(hcx + i, hcy + j, hx(hair ? P.hair : P.skin));
+      }
+      o.set(hcx - 1, hcy + 1, hx(P.skinD)); o.set(hcx + 5, hcy + 1, hx(P.skin));
+      seg(sx, sy + 1, sx + Ar.e[0], sy + Ar.e[1], 2, hx(P.top)); seg(sx + Ar.e[0], sy + Ar.e[1], sx + Ar.h[0], sy + Ar.h[1], 1, hx(P.top));
+      const hdx = Math.round(sx + Ar.h[0]), hdy = Math.round(sy + Ar.h[1]);
+      o.rect(hdx, hdy - 1, 2, 2, hx(P.skin));
+      if (Ar.pad) { o.rect(hdx - 1, hdy - 2, 6, 2, hx('#26282c')); o.set(hdx + 3, hdy - 2, hx('#8fd0ff')); o.set(hdx, hdy - 2, hx('#5a5d62')); }
+    });
+  }
+  function studio(L) {
+    const b = L.b, gy = L.gy, Wd = GW.world, T = b.tv, Mn = b.mon;
+    const PALS = [
+      { skin: '#d6a27a', skinD: '#b9845e', hair: '#16110d', top: '#16171a', topL: '#2a2c31', pants: '#141518', sock: '#141518', sockD: '#141518' },
+      { skin: '#e0b08a', skinD: '#c08e68', hair: '#2a1d14', top: '#1d1f24', topL: '#33363d', pants: '#9fb6d1', sock: '#f2f2f2', sockD: '#d8d8d8' },
+    ];
+    const mkGuy = (i, legs, sx, tiltSit) => {
+      const P = PALS[i];
+      return {
+        i, sx, sy: gy - 24, x: sx, y: gy - 24, state: 'sit', pose: 'sit', poseT: 0, vx: 0, vy: 0, ang: 0, va: 0, t: 0, dir: 1, floor: false,
+        sheet: { fh: 28 }, fh: 28,
+        img: {
+          sit: guyCanvas(P, legs, 'pad', tiltSit), lean: guyCanvas(P, legs, 'padHi', tiltSit - 0.3), cheer: guyCanvas(P, legs, 'up', Math.max(0, tiltSit - 0.35)),
+          sad: guyCanvas(P, legs, 'down', -0.3, 2), stand: guyCanvas(P, 'stand', 'down', 0), walkA: guyCanvas(P, 'walkA', 'swingA', -0.05), walkB: guyCanvas(P, 'walkB', 'swingB', -0.05),
+        },
+      };
+    };
+    const guys = [mkGuy(0, 'knees', b.sofa0 + 24, 0.12), mkGuy(1, 'long', b.sofa0 + 62, 0.55)];
+    const LINES = [['ИЗИ', 'EZ'], ['ДАЙ РЕВАНШ', 'REMATCH'], ['ЕЩЁ КАТКУ', 'ONE MORE'], ['КТО ТАК ЕЗДИТ?', 'WHO DRIVES LIKE THAT?'], ['ПАУЗА!', 'PAUSE!'], ['ЭТО ЛАГИ!', 'IT LAGGED!'], ['НЕ ТРОГАЙ ПРОВОД', 'DONT TOUCH THE CABLE'], ['ГАЗУЙ!', 'FLOOR IT!']];
+    const HIT = [['ЭТО ЛАГИ!', 'IT LAGGED!'], ['ПАУЗА!', 'PAUSE!'], ['МОЙ ДИВАН!', 'MY SOFA!'], ['ЭЙ!', 'HEY!']];
+    // pre-rendered game strip (scrolls), the car, the monitor's code, the glows
+    const strip = canvasFrom(T.w + 96, T.h, o => { for (let y = 0; y < T.h; y++) for (let x = 0; x < T.w + 96; x++) o.set(x, y, hx(gamePx(x, y, T.h))); });
+    const car = spr(['..bbbbb.....', '.bbcccbbbb..', 'bbbbbbbbbbbw', '.kk.....kk..'], { b: '#2f6ad8', c: '#9fd1ee', w: '#ffffff', k: '#111111' });
+    const code = canvasFrom(Mn.w, 64, o => { for (let y = 0; y < 64; y++) if (y % 2 === 1) { const ind = ((hash2(y, 9) * 3) | 0) * 2, len = 3 + ((hash2(y, 4) * 13) | 0); for (let x = 1 + ind; x < Math.min(Mn.w - 1, 1 + ind + len); x++) o.set(x, y, hx(x < ind + 3 ? '#ff79c6' : hash2(x >> 2, y) < 0.3 ? '#8be9fd' : '#e8f0ff')); } });
+    // live screens keep the holes shot into them; a smashed TV goes dark and cracked
+    const tvM = screenMask(T), monM = screenMask(Mn);
+    const crack = (w, h, cx, cy) => canvasFrom(w, h, o => {
+      o.rect(0, 0, w, h, hx('#0b0c0f'));
+      for (let k = 0; k < 9; k++) { const a = k * 0.7 + 0.3, l = rnd(6, w * 0.7); o.line(cx, cy, Math.round(cx + Math.cos(a) * l), Math.round(cy + Math.sin(a) * l * 0.8), hx(k % 2 ? '#3a3f48' : '#59606c')); }
+      o.rect(cx - 1, cy - 1, 3, 3, hx('#8a93a3'));
+    });
+    const deadTV = crack(T.w, T.h, Math.round(T.w * 0.6), Math.round(T.h * 0.4)), deadMon = crack(Mn.w, Mn.h, 8, 5);
+    const glowTV = glowCan(200, 130, '170,205,255', 0.2), glowMon = glowCan(80, 56, '200,220,255', 0.14), glowFloor = glowCan(110, 18, '210,230,255', 0.14);
+    return ent({
+      k: 'studio', x: T.x, y: T.y, scroll: 0, crashT: 0, nextCrash: rnd(6, 12), chatT: rnd(3, 6), who: 0, chk: 0, tvOk: true, monOk: true, sofa: [true, true],
+      say(g, pair, d) { g.sheet.fh = g.fh; sayAt(g, pair[0], pair[1], d || 2.2); },
+      update(dt) {
+        const S = GW.actors.students; if (S.length) S.length = 0;
+        dt *= TS();
+        this.scroll = (this.scroll + dt * 46) % 96;
+        if ((this.chk -= dt) <= 0) {
+          this.chk = 0.4;
+          const was = this.tvOk;
+          this.tvOk = tvM.scan() >= 0.75;
+          this.monOk = monM.scan() >= 0.7;
+          if (was && !this.tvOk && GW.fx) for (let k = 0; k < 4; k++) GW.fx.smoke(T.x + rnd(8, T.w - 8), T.y + rnd(2, 10), 'dust', rnd(1.5, 3));
+          for (let i = 0; i < 2; i++) { const g = guys[i]; this.sofa[i] = Wd.frontSolidAt(g.sx, gy - 22) && Wd.frontSolidAt(g.sx + 4, gy - 18); }
+          if (was && !this.tvOk) for (const g of guys) if (g.state === 'sit') { g.pose = 'sad'; g.poseT = 99; this.say(g, ['ТЕЛЕК!!!', 'THE TV!!!'], 2.6); }
+          if (!was && this.tvOk) for (const g of guys) if (g.state === 'sit') { g.pose = 'cheer'; g.poseT = 1.2; }
+        }
+        // the game: every few seconds something happens on screen and both react
+        if (this.tvOk) {
+          if (this.crashT > 0) this.crashT -= dt;
+          else if ((this.nextCrash -= dt) <= 0) {
+            this.nextCrash = rnd(7, 14); this.crashT = 0.6;
+            const g = guys[(Math.random() * 2) | 0], other = guys[1 - g.i];
+            if (g.state === 'sit') { g.pose = 'cheer'; g.poseT = 1.3; }
+            if (other.state === 'sit') { other.pose = 'lean'; other.poseT = 1.3; }
+            if (Math.random() < 0.7) this.say(g, Math.random() < 0.5 ? ['ИЗИ', 'EZ'] : ['ГАЗУЙ!', 'FLOOR IT!'], 1.8);
+            tone({ type: 'square', f0: 330, f1: 660, dur: 0.12, gain: 0.025 });
+          }
+          if ((this.chatT -= dt) <= 0) {
+            this.chatT = rnd(9, 16); this.who = 1 - this.who;
+            const g = guys[this.who];
+            if (g.state === 'sit') { this.say(g, LINES[(Math.random() * LINES.length) | 0]); if (g.pose === 'sit') { g.pose = 'lean'; g.poseT = 1.5; } }
+          }
+        }
+        for (const g of guys) this.step(g, dt);
+        return true;
+      },
+      step(g, dt) {
+        const floorY = gy + 9 + g.i * 4;
+        if (g.state === 'sit') {
+          g.floor = !this.sofa[g.i];
+          g.x = g.sx; g.y = g.floor ? gy + 6 + g.i * 3 : g.sy; g.fh = 28;
+          if (g.poseT > 0) { g.poseT -= dt; if (g.poseT <= 0) g.pose = this.tvOk ? 'sit' : 'sad'; }
+        } else if (g.state === 'fly') {
+          g.vy += 380 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.ang += g.va * dt;
+          if (g.x < b.x0 + 6) { g.x = b.x0 + 6; g.vx = Math.abs(g.vx) * 0.4; GW.sfx.thud(g.x); }
+          if (g.x > b.x1 - 6) { g.x = b.x1 - 6; g.vx = -Math.abs(g.vx) * 0.4; GW.sfx.thud(g.x); }
+          if (g.y < b.ceil + 8) { g.y = b.ceil + 8; g.vy = Math.abs(g.vy) * 0.3; GW.sfx.thud(g.x); }
+          if (g.y >= floorY && g.vy > 0) {
+            g.y = floorY;
+            if (g.vy > 130) { g.vy *= -0.3; g.vx *= 0.5; GW.sfx.thud(g.x); }
+            else { g.state = 'down'; g.t = rnd(1.6, 2.6); g.side = g.vx >= 0 ? 1 : -1; g.ang = 0; g.fh = 12; }
+          }
+        } else if (g.state === 'down') {
+          g.t -= dt;
+          if (g.t <= 0) { g.state = 'walk'; g.y = floorY; g.fh = 48; if (Math.random() < 0.6) this.say(g, Math.random() < 0.5 ? ['НОРМАЛЬНО', 'I AM FINE'] : ['КТО ЭТО СДЕЛАЛ?', 'WHO DID THAT?'], 2); }
+        } else if (g.state === 'walk') {
+          const dx = g.sx - g.x;
+          g.dir = dx >= 0 ? 1 : -1; g.t += dt;
+          if (Math.abs(dx) < 2) { g.state = 'sit'; g.pose = this.tvOk ? 'sit' : 'sad'; g.poseT = 0; }
+          else g.x += g.dir * Math.min(Math.abs(dx), 30 * dt);
+        }
+      },
+      onBlast(x, y, r, power, core) {
+        for (const g of guys) {
+          if (g.state === 'fly') continue;
+          const gx = g.x, gyc = g.state === 'sit' ? g.y - 16 : g.y - 10;
+          const d = Math.hypot(gx - x, gyc - y);
+          if (d < r + 8 && (core > 0 || d < 10)) {
+            const f = power * (1 - d / (r + 8)) + 70;
+            g.state = 'fly'; g.vx = (gx >= x ? 1 : -1) * f * 0.6 + rnd(-20, 20); g.vy = -f * 0.55 - 60; g.va = rnd(-8, 8); g.ang = 0;
+            if (g.state === 'fly' && g.y > gy) g.y = gy - 4;
+            this.say(g, HIT[(Math.random() * HIT.length) | 0], 1.6);
+          } else if (d < 170 && g.state === 'sit' && g.pose !== 'cheer') {
+            g.pose = 'cheer'; g.poseT = 0.6;
+            if (Math.random() < 0.35 && realT() - (this.saidAt || 0) > 1.5 && (this.saidAt = realT())) this.say(g, Math.random() < 0.5 ? ['ЧТО ЭТО БЫЛО?', 'WHAT WAS THAT?'] : ['СОСЕДИ ОПЯТЬ', 'THE NEIGHBOURS AGAIN'], 1.8);
+          }
+        }
+      },
+      onRebuild() { for (const g of guys) if (g.state !== 'sit') { g.state = 'walk'; g.y = gy + 9 + g.i * 4; g.ang = 0; } },
+      draw(ctx) {
+        for (const g of guys) {
+          let img, ox = 20, oy = 46, yy = g.y;
+          if (g.state === 'sit') img = g.img[g.pose] || g.img.sit;
+          else if (g.state === 'walk') { img = ((g.t * 5) | 0) % 2 ? g.img.walkA : g.img.walkB; yy = g.y - 20; }
+          else img = g.img.stand;
+          const X = Math.round(g.x), Y = Math.round(yy);
+          if (g.state === 'fly' || g.state === 'down') {
+            ctx.save();
+            ctx.translate(X, Math.round(g.state === 'down' ? g.y - 4 : g.y - 10));
+            ctx.rotate(g.state === 'down' ? -g.side * Math.PI / 2 : g.ang);
+            ctx.drawImage(img, -ox, -56);
+            ctx.restore();
+          } else if (g.dir < 0) { ctx.save(); ctx.translate(X, 0); ctx.scale(-1, 1); ctx.drawImage(img, -ox, Y - oy); ctx.restore(); }
+          else ctx.drawImage(img, X - ox, Y - oy);
+        }
+      },
+      drawE(ctx, t) {
+        // late at night the room lights are off: only the screens light the room (as in the photo)
+        const dk = dark(), night = clamp((dk - 0.3) * 1.3, 0, 0.62);
+        if (night > 0.01) { ctx.globalAlpha = night; ctx.fillStyle = '#05060c'; ctx.fillRect(0, 0, Wd.L.W, Wd.L.H); ctx.globalAlpha = 1; }
+        const fl = (0.85 + 0.15 * Math.sin(t * 7.3) * Math.sin(t * 2.1)) * (1 + night * 1.2);
+        if (this.tvOk) {
+          const x = tvM.x, s = this.scroll | 0;
+          x.drawImage(strip, s, 0, T.w, T.h, 0, 0, T.w, T.h);
+          x.drawImage(car, 20, Math.round(T.h * 0.78) + Math.round(Math.sin(t * 9)) - 4);
+          if (this.crashT > 0) { x.globalAlpha = this.crashT; x.fillStyle = '#ffffff'; x.fillRect(0, 0, T.w, T.h); x.globalAlpha = 1; }
+          x.fillStyle = '#3fbf5a'; x.fillRect(2, T.h - 6, 4, 4); x.fillStyle = '#ffffff'; x.fillRect(T.w - 12, 2, 10, 1);
+          tvM.punch(); ctx.drawImage(tvM.can, T.x, T.y);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = Math.min(1, fl);
+          ctx.drawImage(glowTV, T.x + T.w / 2 - 100, T.y + T.h / 2 - 65);
+          ctx.drawImage(glowFloor, T.x + T.w / 2 - 55, gy + 2);
+          if (fl > 1) { ctx.globalAlpha = fl - 1; ctx.drawImage(glowTV, T.x + T.w / 2 - 100, T.y + T.h / 2 - 65); ctx.drawImage(glowFloor, T.x + T.w / 2 - 55, gy + 2); }
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'source-over';
+        } else if (tvM.frac > 0.03) { tvM.x.drawImage(deadTV, 0, 0); tvM.punch(); ctx.drawImage(tvM.can, T.x, T.y); }
+        if (this.monOk) {
+          const x = monM.x, off = ((t * 3) | 0) % 50;
+          x.fillStyle = '#14181d'; x.fillRect(0, 0, Mn.w, Mn.h);
+          x.drawImage(code, 0, off, Mn.w, Mn.h, 0, 0, Mn.w, Mn.h);
+          if (((t * 2) | 0) % 2) { x.fillStyle = '#e8f0ff'; x.fillRect(3, Mn.h - 2, 2, 1); }
+          monM.punch(); ctx.drawImage(monM.can, Mn.x, Mn.y);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.drawImage(glowMon, Mn.x + Mn.w / 2 - 40, Mn.y + Mn.h / 2 - 28);
+          ctx.globalCompositeOperation = 'source-over';
+        } else if (monM.frac > 0.05) { monM.x.drawImage(deadMon, 0, 0); monM.punch(); ctx.drawImage(monM.can, Mn.x, Mn.y); }
+        // the console light breathes
+        if (Wd.frontSolidAt(b.stand0 + 4, gy - 15)) {
+          ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 2); ctx.fillStyle = '#5082ff';
+          ctx.fillRect(b.stand0 + 4, gy - 15, 1, 1); ctx.globalAlpha = 1;
+        }
+      },
+    });
+  }
 })();

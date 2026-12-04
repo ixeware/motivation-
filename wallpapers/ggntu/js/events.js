@@ -228,7 +228,7 @@ var GW = window.GW || (window.GW = {});
     for (const s of AC().students) {
       if (s.state === 'inhole' || s.state === 'enter' || s.state === 'carried') continue;
       const dx = s.x - x, dy = (s.y - 5) - y, d = Math.hypot(dx, dy) + 0.01;
-      if (d < r) { const f = power * (1 - d / r) * rnd(0.8, 1.2); if (f < 25) runFrom(s, x); else knock(s, dx / d * f, -f * rnd(0.5, 0.8) - 20); }
+      if (d < r) { const f = power * (1 - d / r) * rnd(0.8, 1.2); if (f < 25 || real(s)) { runFrom(s, x); if (real(s) && f >= 25) hop(s, 0.6, 4, 10); } else knock(s, dx / d * f, -f * rnd(0.5, 0.8) - 20); }
       else if (d < r * 3) runFrom(s, x);
     }
     if (carsToo) for (const c of AC().cars) {
@@ -1737,10 +1737,10 @@ var GW = window.GW || (window.GW = {});
       }
     } else if (e.phase === 'eject') {
       if (e.t > 1.4) { e.uvx = (e.uvx || 0) + 300 * wdt; e.ux += e.uvx * wdt * (e.ux > L.playW / 2 ? 1 : -1); e.uy -= e.uvx * 0.5 * wdt; if (!e.zoom) { e.zoom = true; tone({ type: 'sine', f0: 400, f1: 2400, dur: 0.8, gain: 0.05 }); } }
-      c.y += 14 * wdt; c.x += Math.sin(e.t * 1.6) * 6 * wdt; c.ang = Math.sin(e.t * 1.6) * 0.15;
+      c.y += 20 * wdt; c.x += Math.sin(e.t * 1.6) * 6 * wdt; c.ang = Math.sin(e.t * 1.6) * 0.15;
       if (c.y >= L.laneBot - 1) { c.y = L.laneBot - 1; c.chute = false; c.ang = 0; e.phase = 'land'; e.t = 0; S.moo(c.x); sayAt(e.ca, 'МУУ.', 1.4); }
     } else if (e.phase === 'land') {
-      if (e.t > 1.5) { c.walk = true; c.x += c.dir * 14 * wdt; }
+      if (e.t > 1.5) { if (!c.walk) c.dir = c.x < L.playW / 2 ? -1 : 1; c.walk = true; c.x += c.dir * 18 * wdt; }
       if (c.x < -20 || c.x > L.playW + 20) return finish(e);
     }
     setAnchor(e.ca, c.x, c.y - (c.chute ? 22 : 12));
@@ -3259,6 +3259,420 @@ var GW = window.GW || (window.GW = {});
     id: 'kaiju', ru: 'БИТВА ГИГАНТОВ', en: 'KAIJU BATTLE', cd: 6, weight: 0.9, fire: kaiju, when: () => !indoor(),
     icon: ['..aaa.......', '..awa.......', '.aaaaa.....', 'aaaaaaaa.c.c', 'a.aaa..a.cc.', '..aaa...ccc.', '..a.a..ccccc', '..a.a..c.c.c', 'mmmmmmmmmmmm', 'mmmmmmmmmmmm'],
     iconPal: { a: '#5f6b86', w: '#c9ced8', c: '#8a6a78', m: '#3c5a4a' },
+  });
+
+  // =====================================================================
+  // 28. Rubber ducks rain down; people slip on them; a giant one floats down the river
+  // =====================================================================
+  function drawDuck(ctx, x, y, d, s) {
+    const R = mir(ctx, x, y, d);
+    if (s > 1) {
+      R('#e0b020', -10, -2, 20, 2); R('#ffd23f', -11, -8, 20, 6); R('#ffd23f', -12, -10, 4, 3); R('#ffe680', -8, -8, 10, 1);
+      R('#ffd23f', 2, -16, 7, 8); R('#ffe680', 3, -16, 4, 1); R('#111111', 6, -14, 1, 2); R('#f08a24', 9, -12, 4, 2); R('#e0b020', -6, -5, 8, 1);
+      return;
+    }
+    R('#ffd23f', -2, -3, 5, 3); R('#e0b020', -2, -1, 5, 1); R('#ffd23f', 0, -5, 3, 2); R('#f08a24', 3, -4, 1, 1); R('#111111', 1, -5); R('#ffd23f', -3, -4);
+  }
+  function squeak(x) { tone({ type: 'sine', f0: rnd(1500, 1900), f1: rnd(2200, 2600), dur: 0.07, gain: 0.04, pan: pan(x) }); tone({ type: 'sine', f0: 2300, f1: 1700, dur: 0.06, gain: 0.03, delay: 0.07, pan: pan(x) }); }
+  function ducks(x) {
+    const L = LL();
+    const e = ent('ducks', { persistent: true, cx: clamp(x, 60, L.playW - 60), items: [], n: 0, drop: 0, update: ducksUpdate, draw: ducksDraw });
+    if (water()) e.giant = { x: -30, y: L.waterY + 14 };
+    e.a = anchor(e);
+  }
+  function ducksUpdate(dt) {
+    const e = this, L = LL(), wdt = dt * ts();
+    if (wdt <= 0) return true;
+    e.t += wdt;
+    if (e.t < 5 && e.n < 40) {
+      e.drop += wdt * 9;
+      while (e.drop >= 1) {
+        e.drop -= 1; e.n++;
+        const f = Math.random() < 0.7 ? rnd(L.laneTop, L.laneBot + 1) : rnd(L.carLaneFar - 2, L.carLaneNear + 1);
+        e.items.push({ x: e.cx + rnd(-110, 110), y: -10 - rnd(0, 30), vx: rnd(-10, 10), vy: 0, ph: rnd(0, 6), f, d: Math.random() < 0.5 ? 1 : -1, res: null, b: 0 });
+      }
+    }
+    for (let i = e.items.length - 1; i >= 0; i--) {
+      const p = e.items[i];
+      if (p.fly) { p.vy += 380 * wdt; p.x += p.vx * wdt; p.y += p.vy * wdt; if (p.y > L.H + 10) e.items.splice(i, 1); continue; }
+      if (!p.landed) {
+        p.vy = Math.min(220, p.vy + 380 * wdt); p.x += p.vx * wdt; p.y += p.vy * wdt;
+        if (p.y >= p.f) { p.y = p.f; if (p.b < 2 && p.vy > 60) { p.vy *= -0.4; p.b++; if (ok('dsq', 60)) squeak(p.x); } else { p.landed = true; p.life = rnd(12, 16); p.float = water() && p.y >= L.waterY; } }
+        continue;
+      }
+      p.life -= wdt;
+      if (p.float) { p.x += 6 * wdt; p.bob = Math.sin(e.t * 2 + p.ph) * 0.8; }
+      if (p.life <= 0) { e.items.splice(i, 1); continue; }
+      // people slip, cars kick them away
+      for (const s of AC().students) {
+        if (!free(s) || s.state === 'idle' || s.evDuck === p || Math.abs(s.x - p.x) > 2.5 || Math.abs(s.y - p.y) > 3) continue;
+        s.evDuck = p; squeak(p.x);
+        if (real(s)) { hop(s, 0.5, 3, 12); pop(s.x, s.y - 16, 'КРЯ?', '#ffd23f', 0.8); }
+        else { knock(s, s.dir * 40, -60); pop(s.x, s.y - 16, pick(['ОЙ!', 'УУУ!', 'КРЯ!']), '#ffffff', 0.7); p.fly = true; p.vx = -s.dir * 30; p.vy = -80; }
+      }
+      for (const c of AC().cars) if (c.state === 'drive' && Math.abs(c.x - p.x) < 8 && Math.abs(c.y - p.y) < 3 && !p.fly) { p.fly = true; p.vx = (c.dir || 1) * 90; p.vy = -110; squeak(p.x); }
+    }
+    if (e.t > 1 && !e.said) { e.said = true; const s = pick(studs()); if (s) sayS(s, pick(['УТОЧКИ?!', 'ЭТО К ДОЖДЮ?', 'КРЯ!'])); }
+    if (e.giant) {
+      const g = e.giant; g.x += 20 * wdt; g.y = L.waterY + 14 + Math.sin(e.t * 1.5) * 1;
+      if (!g.said && g.x > 60) { g.said = true; setAnchor(e.a, g.x, g.y - 24); sayAt(e.a, 'КРЯ.', 2); for (const s of studs()) if (Math.random() < 0.4) watch(s, g.x, 5); }
+      if (g.said) setAnchor(e.a, g.x, g.y - 24);
+      if (g.x > L.playW + 30) e.giant = null;
+    }
+    return e.t < 5 || e.items.length > 0 || e.giant ? true : finish(e);
+  }
+  function ducksDraw(ctx, t) {
+    const e = this;
+    if (e.giant) drawDuck(ctx, e.giant.x, e.giant.y, 1, 2);
+    for (const p of e.items) {
+      ctx.globalAlpha = p.landed && !p.fly ? Math.min(1, p.life / 1.2) : 1;
+      drawDuck(ctx, p.x, p.y + (p.bob || 0), p.d, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+  reg({
+    id: 'ducks', ru: 'РЕЗИНОВЫЕ УТОЧКИ', en: 'RUBBER DUCKS', cd: 4, weight: 1, fire: ducks, when: () => !indoor(),
+    icon: ['', '....yyy.....', '...yyyyy....', '...yykyyoo..', '...yyyyyoo..', '....yyy.....', '.yy.yyyy....', '.yyyyyyyyy..', '.yyyyyyyyy..', '..dyyyyyyd..', '...dddddd...'],
+    iconPal: { y: '#ffd23f', d: '#e0b020', o: '#f08a24' },
+  });
+
+  // =====================================================================
+  // 29. «ПАРЫ ОТМЕНИЛИ!»: the whole building pours out of the door cheering
+  // =====================================================================
+  function stampede() {
+    const L = LL(), b = L.b;
+    const e = ent('stampede', { persistent: true, cx: b.cx, n: 0, spawn: 0, update: stampUpdate });
+    e.a = anchor(e); setAnchor(e.a, b.cx, L.gy - 22);
+    sayAt(e.a, 'ВНИМАНИЕ! ПАРЫ ОТМЕНИЛИ!', 2.4);
+    tone({ type: 'square', f0: 660, dur: 0.15, gain: 0.04 }); tone({ type: 'square', f0: 880, dur: 0.25, gain: 0.04, delay: 0.18 });
+  }
+  function stampUpdate(dt) {
+    const e = this, L = LL(), wdt = dt * ts();
+    if (wdt <= 0) return true;
+    e.t += wdt;
+    if (e.t > 1.2 && e.n < 30) {
+      e.spawn += wdt * 8;
+      while (e.spawn >= 1 && e.n < 30) {
+        e.spawn -= 1; e.n++;
+        if (AC().students.length > 85) continue;
+        const s = AC().baseStudent();
+        s.state = 'exit'; s.alpha = 0; s.flee = true; s.x = e.cx + rnd(-7, 7); s.y = L.gy + 1; s.dir = Math.random() < 0.5 ? -1 : 1; s.umb = null;
+        AC().students.push(s);
+        if (Math.random() < 0.3) for (let k = 0; k < 3; k++) bit(s.x, s.y - 10, rnd(-40, 40), rnd(-160, -90), '#f4f4f0', { w: 2, h: 1, g: 0.35, f: U.floorFor(L.gy + 8), life: rnd(2, 3.5) });
+      }
+    }
+    if (e.t > 1.2 && e.t < 6 && ok('cheer', 700)) {
+      noise({ type: 'bandpass', f0: rnd(900, 1400), q: 0.7, dur: 0.8, gain: 0.18, a: 0.1, pan: pan(e.cx) });
+      pop(e.cx + rnd(-60, 60), L.gy + rnd(-2, 6), pick(['УРА!', 'УРА-А-А!', 'СВОБОДА!', 'ДОМОЙ!', 'В КАФЕ!']), '#ffffff', 1);
+    }
+    if (e.t > 1.5 && !e.hopped) { e.hopped = true; for (const s of studs()) if (Math.random() < 0.6) hop(s, 2.5, 3, 10); const c = anyCrew(); if (c) setTimeout(() => sayS(c, pick(['А ЗАЧЁТ ПОСТАВЯТ?', 'Я ТАК И ЗНАЛ', 'ПОШЛИ В КАФЕ!']), 2.4), 1500); }
+    if (e.t > 7.5 && !e.joke) { e.joke = true; setAnchor(e.a, e.cx, L.gy - 22); sayAt(e.a, 'ШУТКА! ЗАВТРА УЧИМСЯ!', 2.4); }
+    if (e.t > 9.6 && !e.no) { e.no = true; const l = studs(s => !s.ch); for (let i = 0; i < 2 && l.length; i++) sayS(l.splice((Math.random() * l.length) | 0, 1)[0], pick(['НЕ-Е-ЕТ!', 'ПОЗДНО, Я УЖЕ ДОМА', 'НЕ СЛЫШУ!']), 2.2); }
+    return e.t < 11 || finish(e);
+  }
+  reg({
+    id: 'stampede', ru: 'ПАРЫ ОТМЕНИЛИ!', en: 'CLASSES CANCELLED', cd: 6, weight: 1, fire: stampede, when: () => !indoor(),
+    icon: ['bbbbbbbbbbbb', 'bwwbbbbbbwwb', 'bbbbkkkkbbbb', 'bbbbkkkkbbbb', 'bbbbkkkkbbbb', '.....k.k....', '.w.k.....k..', 'kkk.kkk.kkk.', '.k...k...k..', 'k.k.k.k.k.k.'],
+    iconPal: { b: '#c9b48e', w: '#f4f4f0' },
+  });
+
+  // =====================================================================
+  // 30. Marshrutka 55: people cram in, «ЕЩЁ ДВОЕ ВЛЕЗУТ!», one rides on the roof
+  // =====================================================================
+  function drawMarsh(ctx, v, t) {
+    const x = Math.round(v.x), y = Math.round(v.y + v.sag), d = v.dir;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(v.tilt || 0); ctx.translate(-x, -y);
+    const R = mir(ctx, x, y, d);
+    R('#f2c230', -12, -13, 22, 11); R('#f2c230', 10, -9, 4, 7); R('#d8a818', -12, -4, 26, 2);
+    R('#1b2a33', 10, -12, 3, 3);
+    for (let i = 0; i < 4; i++) R('#1b2a33', -10 + i * 5, -12, 4, 4);
+    if (v.pax) for (let i = 0; i < Math.min(8, v.pax); i++) R(['#d6a47c', '#2a1d14', '#c99067'][i % 3], -9 + (i % 4) * 5, -11 + (i > 3 ? 1 : 0), 2, 2);
+    R(v.door ? '#1b2a33' : '#e0b020', 4, -12, 4, 9);
+    R('#3a3d44', 1, -15, 1, 2); R('#3a3d44', 8, -15, 1, 2); R('#1a1e28', -1, -22, 12, 8); R('#f4f4f0', 0, -21, 10, 6);
+    R('#c9ccd2', -12, -2, 26, 1);
+    for (const wx of [-8, 9]) { R('#141414', wx - 1, -3, 3, 3); R('#9a9a9a', wx, -2); }
+    R('#ffe9a0', 13, -5); R('#d42a2a', -12, -5);
+    const sx = d > 0 ? x + 5 : x - 4, tw = F().width('55');
+    F().draw(ctx, '55', Math.round(sx - tw / 2), y - 20, '#d42a30');
+    ctx.restore();
+  }
+  function marshrutka(x) {
+    const L = LL(), dir = -1;
+    const v = { x: L.playW + 24, y: L.carLaneFar, dir, sag: 0, tilt: 0, door: false, pax: 0 };
+    const e = ent('marshrutka', { persistent: true, v, stopX: clamp(x, 70, L.playW - 60), phase: 'in', riders: [], want: [], roof: null, update: marshUpdate, draw: marshDraw });
+    e.a = anchor(e);
+    e.cleanup = () => { for (const s of e.riders) if (s.evB) { s.alpha = 1; s.x = v.x; s.y = s.ly = L.laneBot; give(s, 'walk'); } };
+    guard(e);
+    S.honk(v.x);
+  }
+  function marshUpdate(dt) {
+    const e = this, L = LL(), wdt = dt * ts(), v = e.v;
+    if (wdt <= 0) return true;
+    e.t += wdt;
+    setAnchor(e.a, v.x, v.y - 24);
+    for (const c of AC().cars) if (c.state === 'drive' && Math.abs(c.y - v.y) < 4 && c.x > v.x + 10 && c.x < v.x + 60) c.cur = 0;
+    const doorX = v.x + v.dir * 6;
+    v.sag += (Math.min(3, v.pax * 0.4) - v.sag) * Math.min(1, wdt * 3);
+    if (e.phase === 'in') {
+      v.x -= 44 * wdt;
+      if (v.x <= e.stopX) {
+        v.x = e.stopX; e.phase = 'board'; e.t = 0; v.door = true; S.honk(v.x); S.honk(v.x, 1.0);
+        sayAt(e.a, pick(['МИНУТКА! ЦЕНТР! САДИМСЯ!', '55-Я! САДИМСЯ!']), 2.2);
+        const isl = crew('islam');
+        const l = studs(s => Math.abs(s.x - doorX) < 220 && (!real(s) || s === isl)).sort((a, b) => Math.abs(a.x - doorX) - Math.abs(b.x - doorX)).slice(0, 9);
+        if (isl && l.indexOf(isl) < 0 && Math.abs(isl.x - doorX) < 300) l.push(isl);
+        e.want = l;
+        if (isl) setTimeout(() => sayS(isl, 'НАКОНЕЦ-ТО, 55-Я!', 2.2), 900);
+      }
+    } else if (e.phase === 'board' || e.phase === 'cram') {
+      for (let i = e.want.length - 1; i >= 0; i--) {
+        const s = e.want[i];
+        if (!free(s) && s.state !== 'idle') { e.want.splice(i, 1); continue; }
+        if (Math.abs(s.x - doorX) > 2) { s.state = 'flee'; s.sp = 48; s.dir = doorX > s.x ? 1 : -1; s.ly = L.laneBot; }
+        else {
+          e.want.splice(i, 1);
+          if (e.phase === 'cram' && !e.roof) { e.roof = borrow(s, e.riders); pop(s.x, s.y - 16, 'НА КРЫШУ!', '#ffffff', 0.9); }
+          else { borrow(s, e.riders); s.alpha = 0; v.pax++; }
+          S.thud(v.x, 0.12);
+        }
+      }
+      if (e.phase === 'board' && (e.want.length <= 2 || e.t > 9)) {
+        e.phase = 'cram'; e.t = 0; sayAt(e.a, 'ЕЩЁ ДВОЕ ВЛЕЗУТ!', 2.2);
+        if (e.want.length < 2) { const more = studs(s => !real(s) && Math.abs(s.x - doorX) < 250 && e.want.indexOf(s) < 0).slice(0, 2 - e.want.length); e.want.push(...more); }
+      }
+      if (e.phase === 'cram' && (e.want.length === 0 || e.t > 6)) {
+        e.phase = 'go'; e.t = 0; v.door = false; for (const s of e.want) if (s.state === 'flee') { s.state = 'walk'; s.goal = 'pass'; } e.want = [];
+        sayAt(e.a, 'ПОЕХАЛИ!', 1.4); S.honk(v.x); noise({ type: 'lowpass', f0: 160, f1: 260, dur: 1.5, gain: 0.3 });
+      }
+    } else if (e.phase === 'go') {
+      const sp = Math.min(40, e.t * 14);
+      v.x -= sp * wdt; v.tilt = Math.sin(e.t * 5) * 0.05;
+      if (Math.random() < wdt * 6) FX().smoke(v.x - v.dir * 13, v.y - 2, 'dark', 1.6, -v.dir * 12, -5, 1.2);
+      if (v.x < -40) {
+        for (const s of e.riders) { if (!s.evB) continue; s.evB = false; s.alpha = 1; s.x = -20; s.y = s.ly = L.laneBot; s.state = 'walk'; s.goal = 'pass'; s.dir = -1; }
+        return finish(e);
+      }
+    }
+    if (e.roof && e.roof.evB) { const s = e.roof; s.x = v.x - v.dir * 6; s.y = v.y + v.sag - 13; s.dir = v.dir; s.alpha = 1; }
+    return true;
+  }
+  function marshDraw(ctx, t) { drawMarsh(ctx, this.v, t); }
+  reg({
+    id: 'marshrutka', ru: 'МАРШРУТКА 55', en: 'MINIBUS 55', cd: 5, weight: 1.1, fire: marshrutka, when: () => !indoor() && !water(),
+    icon: ['...wwwww....', '...wrwrw....', 'yyyyyyyyyyy.', 'ykkykkykkyky', 'ykkykkykkyky', 'yyyyyyyyyyyy', 'yyyyyyyyyyyy', 'dddddddddddd', '.kk.....kk..', '.kk.....kk..'],
+    iconPal: { y: '#f2c230', d: '#d8a818', w: '#f4f4f0', r: '#d42a30' },
+  });
+
+  // =====================================================================
+  // 31. A capybara with a mandarin on its head; ducklings; everybody calms down
+  // =====================================================================
+  function drawCapy(ctx, c, t) {
+    const R = mir(ctx, c.x, c.y, c.dir), sit = c.sit ? 1 : 0, f = c.moving ? ((c.ph * 2) | 0) % 2 : 0;
+    if (!sit) { R('#5e442e', -6 + f, -2, 2, 2); R('#5e442e', -3 - f, -2, 2, 2); R('#5e442e', 3 + f, -2, 2, 2); R('#5e442e', 6 - f, -2, 2, 2); }
+    R('#8a6a4a', -7, -8 + sit, 15, 6); R('#9a7a56', -6, -9 + sit, 12, 1); R('#7a5a3e', -7, -3 + sit, 15, 1);
+    R('#8a6a4a', 6, -11 + sit, 6, 6); R('#9a7a56', 6, -11 + sit, 5, 1); R('#5e442e', 6, -12 + sit, 2, 1);
+    R('#1a1a1a', 9, -10 + sit); R('#3a2a1e', 11, -8 + sit, 1, 2);
+    R('#f08a24', 7, -14 + sit, 3, 2); R('#f8a848', 7, -14 + sit); R('#3c8a3a', 9, -15 + sit);
+    if (c.bird) { R('#3a3d44', -2, -11 + sit, 3, 2); R('#3a3d44', 1, -12 + sit, 1, 1); R('#f0a020', 2, -12 + sit); }
+  }
+  function capybara(x) {
+    const L = LL(), dir = x < L.playW / 2 ? 1 : -1;
+    const c = { x: dir > 0 ? -14 : L.playW + 14, y: L.laneTop + 8, dir, ph: 0, moving: true, sit: false, bird: false };
+    const kids = []; for (let i = 0; i < 3; i++) kids.push({ x: c.x - dir * (10 + i * 5), y: c.y + (i % 2), ph: rnd(0, 6) });
+    const e = ent('capybara', { persistent: true, c, kids, tx: dir > 0 ? clamp(x, 50, 130) : clamp(x, L.playW - 130, L.playW - 50), phase: 'in', chord: 0, update: capyUpdate, draw: capyDraw });
+    e.a = anchor(e);
+  }
+  const LOFI = [[60, 64, 67, 71], [57, 60, 64, 67], [62, 65, 69, 72], [55, 59, 62, 65]];
+  function capyUpdate(dt) {
+    const e = this, L = LL(), wdt = dt * ts(), c = e.c;
+    if (wdt <= 0) return true;
+    e.t += wdt; c.ph += wdt * 4;
+    setAnchor(e.a, c.x + c.dir * 4, c.y - 16);
+    e.chord -= wdt;
+    if (e.chord <= 0) {
+      e.chord = 2.4; const ch = LOFI[(e.ci = ((e.ci || 0) + 1) % 4)];
+      ch.forEach((n, i) => tone({ type: 'triangle', f0: NOTE(n), dur: 2.2, gain: 0.014, a: 0.2, delay: i * 0.05, pan: pan(c.x) }));
+      noise({ type: 'lowpass', f0: 400, dur: 0.06, gain: 0.08 }); noise({ type: 'highpass', f0: 5000, dur: 0.03, gain: 0.03, delay: 1.2 });
+    }
+    if (e.phase === 'in') {
+      c.x += c.dir * 14 * wdt; c.moving = true;
+      if ((c.x - e.tx) * c.dir >= 0) {
+        e.phase = 'sit'; e.t = 0; c.sit = true; c.moving = false; sayAt(e.a, 'ОК, Я ПУЛ АП', 2.4);
+        for (const s of AC().students) if (Math.abs(s.x - c.x) < 120 && (free(s) || s.state === 'flee')) { s.state = 'idle'; s.idleLeft = rnd(6, 9); s.dir = s.x < c.x ? 1 : -1; if (Math.random() < 0.5) hop(s, 3, 1, 4); }
+        const cr = anyCrew(); if (cr) setTimeout(() => sayS(cr, pick(['КАКОЙ СПОКОЙНЫЙ...', 'ВОТ У КОГО НЕТ СЕССИИ', 'ХОЧУ ТАК ЖЕ']), 2.6), 2600);
+      }
+    } else if (e.phase === 'sit') {
+      if (e.t > 2 && !c.bird) { c.bird = true; tone({ type: 'sine', f0: 2600, f1: 3200, dur: 0.08, gain: 0.03 }); }
+      if (e.t > 9) { e.phase = 'out'; e.t = 0; c.sit = false; c.bird = false; c.dir = c.x < L.playW / 2 ? -1 : 1; }
+    } else if (e.phase === 'out') {
+      c.x += c.dir * 14 * wdt; c.moving = true;
+      if (c.x < -30 || c.x > L.playW + 30) return finish(e);
+    }
+    let lx = c.x - c.dir * 9, ly = c.y;
+    for (const k of e.kids) {
+      k.ph += wdt * 8;
+      const tx = c.sit ? c.x + (e.kids.indexOf(k) - 1) * 4 : lx, ty = c.sit ? c.y + 3 : ly;
+      k.x += (tx - k.x) * Math.min(1, wdt * 3); k.y += (ty - k.y) * Math.min(1, wdt * 3);
+      lx = k.x - c.dir * 5; ly = k.y;
+    }
+    if (Math.random() < wdt * 0.6 && ok('peep', 600)) tone({ type: 'sine', f0: 3000, f1: 3600, dur: 0.05, gain: 0.02, pan: pan(c.x) });
+    return true;
+  }
+  function capyDraw(ctx, t) {
+    const e = this;
+    for (const k of e.kids) { const x = Math.round(k.x), y = Math.round(k.y) - (((k.ph * 2) | 0) % 2); rect(ctx, '#ffd23f', x - 1, y - 2, 3, 2); rect(ctx, '#ffd23f', x + (e.c.dir > 0 ? 1 : -1), y - 3, 1, 1); rect(ctx, '#f08a24', x + (e.c.dir > 0 ? 2 : -2), y - 3, 1, 1); }
+    drawCapy(ctx, e.c, t);
+  }
+  reg({
+    id: 'capybara', ru: 'КАПИБАРА', en: 'CAPYBARA', cd: 5, weight: 1, fire: capybara, when: () => !indoor(),
+    icon: ['........oo..', '........og..', '.......bbbb.', '.bbbbbbbbkb.', 'bbbbbbbbbbbd', 'bbbbbbbbbb..', 'bbbbbbbbbb..', '.dd.d..d.dd.', '............', '..y..y..y...'],
+    iconPal: { b: '#8a6a4a', d: '#5e442e', o: '#f08a24', g: '#3c8a3a', y: '#ffd23f' },
+  });
+
+  // =====================================================================
+  // 32. A glitch in the matrix: inverted flickers, torn lines, green code, the same black cat twice
+  // =====================================================================
+  function drawCat(ctx, x, y, d, ph) {
+    const R = mir(ctx, x, y, d), f = ((ph * 2) | 0) % 2;
+    R('#111111', -3, -4, 7, 3); R('#111111', 3, -6, 3, 3); R('#111111', 3, -7); R('#111111', 5, -7); R('#ffe14a', 4, -5); R('#ffe14a', 5, -5);
+    R('#111111', -4, -7, 1, 4); R('#111111', -5, -8, 1, 2);
+    R('#111111', -2 + f, -1, 1, 1); R('#111111', 2 - f, -1, 1, 1);
+  }
+  function glitch() {
+    const L = LL();
+    const cols = []; for (let i = 0; i < 80; i++) cols.push({ x: Math.round(rnd(0, L.playW) / 6) * 6, y: rnd(-160, 0), v: rnd(50, 130), s: Math.random() });
+    const e = ent('glitch', { persistent: true, cols, rain: 0, cat: null, inv: 0, ts0: null, update: glitchUpdate, drawE: glitchDraw, draw: glitchCat });
+    e.a = anchor(e);
+    e.cleanup = () => {
+      const P = post(); if (e.invOn) P.invert = 0;
+      if (e.slowOn && GW.timeScale === 0.15) GW.timeScale = e.ts0 === null || e.ts0 === undefined ? 1 : e.ts0;
+    };
+    guard(e);
+    noise({ type: 'highpass', f0: 3000, dur: 0.2, gain: 0.15 }); tone({ type: 'square', f0: 60, dur: 0.15, gain: 0.08 });
+  }
+  function glitchUpdate(dt) {
+    const e = this, L = LL();
+    e.t += dt;   // real time: the glitch plays its own clock
+    const t = e.t, P = post();
+    const blip = (a, b) => t > a && t < b;
+    const inv = blip(0.2, 0.28) || blip(0.6, 0.66) || blip(2.1, 2.16) || blip(10.6, 10.75) || blip(11, 11.05);
+    if (inv && !e.invOn) { e.invOn = true; P.invert = 1; noise({ type: 'highpass', f0: 4000, dur: 0.06, gain: 0.12 }); tone({ type: 'square', f0: rnd(80, 300), dur: 0.06, gain: 0.05 }); }
+    else if (!inv && e.invOn) { e.invOn = false; P.invert = 0; }
+    e.tear = (blip(0.3, 1.1) || blip(2, 2.6) || blip(10.4, 11.2)) ? 1 : 0;
+    e.rain = t < 1.4 ? 0 : t < 2.4 ? (t - 1.4) : t < 6.5 ? 1 : Math.max(0, 1 - (t - 6.5) / 1.5);
+    for (const c of e.cols) { c.y += c.v * dt; if (c.y > L.gy + 40) { c.y = rnd(-60, -10); c.x = Math.round(rnd(0, L.playW) / 6) * 6; } }
+    if (e.rain > 0 && ok('gdata', 140)) tone({ type: 'square', f0: rnd(1800, 3200), dur: 0.02, gain: 0.012 });
+    // the same black cat crosses twice
+    const catRun = (t0) => { const k = (t - t0) / 3.2; return k >= 0 && k <= 1 ? k : null; };
+    const k1 = catRun(3.2), k2 = catRun(6.8);
+    const k = k1 !== null ? k1 : k2;
+    e.cat = k === null ? null : { x: lerp(-10, L.playW + 10, k), y: L.laneBot - 2, ph: t * 5 };
+    if (k2 !== null && !e.deja) {
+      e.deja = true;
+      const s = near(e.cat.x + 60, null, 300, s => !s.ch) || pick(studs()); if (s) setTimeout(() => sayS(s, 'ДЕЖАВЮ...', 2.4), 900);
+      const isl = crew('islam'); if (isl) setTimeout(() => sayS(isl, 'Я ВИЖУ КОД', 2.4), 2600);
+      tone({ type: 'sine', f0: 220, f1: 110, dur: 0.6, gain: 0.05 });
+    }
+    // bullet time for a moment
+    if (t > 8.6 && t < 9.8 && !e.slowOn && !e.slowDone) { e.slowOn = true; e.ts0 = GW.timeScale; GW.timeScale = 0.15; noise({ type: 'bandpass', f0: 1200, f1: 200, q: 1, dur: 1.2, gain: 0.2 }); for (const s of studs(s => !real(s))) if (Math.random() < 0.3) knock(s, 0, -60); }
+    if (t >= 9.8 && e.slowOn) { e.slowOn = false; e.slowDone = true; if (GW.timeScale === 0.15) GW.timeScale = e.ts0 === null || e.ts0 === undefined ? 1 : e.ts0; tone({ type: 'sine', f0: 200, f1: 800, dur: 0.3, gain: 0.05 }); }
+    if (t > 1 && !e.said) { e.said = true; const s = pick(studs()); if (s) sayS(s, pick(['ЧТО С ГЛАЗАМИ?', 'ЭТО БАГ?', 'ПЕРЕЗАГРУЗИТЕ МИР']), 2.4); }
+    return t < 11.6 || finish(e);
+  }
+  function glitchCat(ctx) { const c = this.cat; if (c) drawCat(ctx, c.x, c.y, 1, c.ph); }
+  function glitchDraw(ctx, t) {
+    const e = this, L = LL();
+    if (e.tear) {
+      const cv = ctx.canvas, sc = cv.width / L.W;
+      for (let i = 0; i < 5; i++) {
+        const y = Math.floor(rnd(0, L.H - 8)), h = Math.floor(rnd(2, 8)), dx = Math.round(rnd(-14, 14));
+        try { ctx.drawImage(cv, 0, y * sc, cv.width, h * sc, dx, y, L.W, h); } catch (err) { }
+      }
+      ctx.globalAlpha = 0.25; ctx.fillStyle = pick(['#ff00ff', '#00ffff', '#00ff66']); ctx.fillRect(0, Math.floor(rnd(0, L.H)), L.W, Math.floor(rnd(1, 4))); ctx.globalAlpha = 1;
+    }
+    if (e.rain > 0) {
+      for (const c of e.cols) {
+        for (let k = 0; k < 8; k++) {
+          ctx.globalAlpha = e.rain * (k === 0 ? 1 : 0.7 - k * 0.08);
+          F().draw(ctx, ((c.x * 7 + k * 3 + ((t * 8) | 0)) % 3) ? '1' : '0', c.x, Math.round(c.y) - k * 6, k === 0 ? '#d8ffd8' : '#3aff6a');
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  reg({
+    id: 'glitch', ru: 'ГЛЮК МАТРИЦЫ', en: 'MATRIX GLITCH', cd: 6, weight: 0.9, fire: glitch,
+    icon: ['g.1..g...1..', 'g.g..1.g.g..', '1.g..g.g.g.1', 'g.0..g.1.0.g', 'g.g..0.g.g.g', '0.g..g.g.g.g', 'g.1kkkkkk1.g', 'g.gkyykyk..g', 'g.0kkkkkk..1', 'g.g.k..k...g'],
+    iconPal: { g: '#3aff6a', 1: '#d8ffd8', 0: '#3aff6a', y: '#ffe14a' },
+  });
+
+  // =====================================================================
+  // 33. Fireworks over the city: spheres, rings, gold willows, a heart, crackle
+  // =====================================================================
+  const FW_COLS = [['#ff4a6a', '#ffd0d8'], ['#4ad0ff', '#d0f4ff'], ['#ffd23f', '#fff6c0'], ['#9fe870', '#e8ffd8'], ['#c07aff', '#f0d8ff'], ['#ff9a3a', '#ffe0c0']];
+  function fireworks(x) {
+    const L = LL();
+    const e = ent('fireworks', { persistent: true, cx: clamp(x, 60, L.playW - 60), shells: [], sp: [], next: 0.3, n: 0, update: fwUpdate, drawE: fwDraw });
+    e.a = anchor(e);
+  }
+  function fwBurst(e, x, y, kind, col) {
+    S.thud(x, 0.4); noise({ type: 'lowpass', f0: 600, f1: 100, dur: 0.6, gain: 0.3, pan: pan(x) });
+    FX().light(x, y, 50, [255, 230, 200], 0.45, 0.35); FX().ring(x, y, 8, 50, col[1]);
+    const N = kind === 'heart' ? 56 : 70;
+    for (let i = 0; i < N; i++) {
+      const a = i / N * TAU;
+      let vx, vy, life = rnd(1.1, 1.7), c = Math.random() < 0.25 ? col[1] : col[0], g = 28;
+      if (kind === 'ring') { vx = Math.cos(a) * 75; vy = Math.sin(a) * 75; }
+      else if (kind === 'heart') { const hx = 16 * Math.pow(Math.sin(a), 3), hy = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)); vx = hx * 4.2; vy = hy * 4.2; g = 10; c = Math.random() < 0.3 ? '#ffd0d8' : '#ff5a8a'; }
+      else if (kind === 'willow') { const sp = rnd(30, 70); vx = Math.cos(a) * sp; vy = Math.sin(a) * sp - 10; life = rnd(2, 2.8); g = 22; c = Math.random() < 0.5 ? '#ffd23f' : '#fff0a0'; }
+      else { const sp = rnd(35, 95); vx = Math.cos(a) * sp; vy = Math.sin(a) * sp; }
+      e.sp.push({ x, y, vx, vy, life, max: life, c, g, tw: kind === 'crackle' });
+    }
+    if (kind === 'crackle' || Math.random() < 0.3) for (let k = 0; k < 8; k++) noise({ type: 'highpass', f0: 4000, dur: 0.03, gain: 0.08, delay: 0.5 + k * rnd(0.04, 0.1), pan: pan(x) });
+  }
+  function fwUpdate(dt) {
+    const e = this, L = LL(), wdt = dt * ts();
+    if (wdt <= 0) return true;
+    e.t += wdt;
+    e.next -= wdt;
+    if (e.next <= 0 && e.n < 14) {
+      const fin = e.n >= 10;
+      e.next = fin ? 0.15 : rnd(0.5, 1.1); e.n++;
+      const x = clamp(e.cx + rnd(-140, 140), 20, L.playW - 20);
+      e.shells.push({ x, y: L.gy - 2, vx: rnd(-10, 10), vy: -rnd(150, 190), ty: rnd(22, 70), kind: e.n === 7 ? 'heart' : pick(['sphere', 'sphere', 'ring', 'willow', 'crackle']), col: pick(FW_COLS) });
+      tone({ type: 'sine', f0: 500, f1: 1500, dur: 0.6, gain: 0.025, pan: pan(x) });
+    }
+    for (let i = e.shells.length - 1; i >= 0; i--) {
+      const s = e.shells[i];
+      s.vy += 60 * wdt; s.x += s.vx * wdt; s.y += s.vy * wdt;
+      if (Math.random() < 0.8) e.sp.push({ x: s.x, y: s.y + 1, vx: rnd(-6, 6), vy: rnd(5, 15), life: 0.4, max: 0.4, c: '#ffd8a0', g: 20 });
+      if (s.y <= s.ty || s.vy > -20) { fwBurst(e, s.x, s.y, s.kind, s.col); e.shells.splice(i, 1); }
+    }
+    for (let i = e.sp.length - 1; i >= 0; i--) { const p = e.sp[i]; p.life -= wdt; if (p.life <= 0) { e.sp.splice(i, 1); continue; } p.px = p.x; p.py = p.y; const dr = Math.max(0, 1 - 1.6 * wdt); p.vx *= dr; p.vy = p.vy * dr + p.g * wdt; p.x += p.vx * wdt; p.y += p.vy * wdt; }
+    if (e.t > 0.6 && !e.watch) {
+      e.watch = true;
+      for (const s of studs()) { if (Math.random() < 0.5) watch(s, e.cx, rnd(6, 10)); else if (Math.random() < 0.5) hop(s, 6, 2, 8); }
+      const c = anyCrew(); if (c) setTimeout(() => sayS(c, pick(['С НАСТУПАЮЩИМ!', 'ГРОЗНЫЙ, Я ТЕБЯ ЛЮБЛЮ!', 'КРАСИВО...']), 2.6), 2500);
+    }
+    if (Math.random() < wdt * 0.6) { const s = pick(studs()); if (s) pop(s.x, s.y - 16, pick(['УХ ТЫ!', 'ВАУ!', 'УРА!']), '#ffffff', 0.8); }
+    return !(e.n >= 14 && e.shells.length === 0 && e.sp.length === 0) || finish(e);
+  }
+  function fwDraw(ctx) {
+    for (const s of this.shells) rect(ctx, '#fff0c0', s.x, s.y - 1, 1, 2);
+    for (const p of this.sp) {
+      const k = p.life / p.max;
+      if (p.tw && k < 0.5 && Math.random() < 0.5) continue;
+      ctx.globalAlpha = Math.min(1, k * 1.6); ctx.fillStyle = k < 0.25 ? '#ff9a3a' : p.c;
+      const sz = k > 0.6 ? 2 : 1;
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), sz, sz);
+      if (k > 0.3) { ctx.globalAlpha *= 0.5; ctx.fillRect(Math.round(p.x - p.vx * 0.05), Math.round(p.y - p.vy * 0.05), 1, 1); ctx.globalAlpha *= 0.6; ctx.fillRect(Math.round(p.x - p.vx * 0.1), Math.round(p.y - p.vy * 0.1), 1, 1); }
+    }
+    ctx.globalAlpha = 1;
+  }
+  reg({
+    id: 'fireworks', ru: 'САЛЮТ', en: 'FIREWORKS', cd: 5, weight: 1.1, fire: fireworks,
+    icon: ['..r...y.r...', '...r.y.r....', 'yy..rrr..yy.', '...rr.rr....', '..r.r.r.r...', '...rr.rr..b.', 'b...rrr..b.b', '.b..y..y..b.', 'b.b.......b.', '.b....w.....', '......w.....', '......w.....'],
+    iconPal: { r: '#ff4a6a', y: '#ffd23f', b: '#4ad0ff', w: '#fff0c0' },
   });
 
   // %%EVENTS%%

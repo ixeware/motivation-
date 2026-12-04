@@ -96,7 +96,7 @@ var GW = window.GW || (window.GW = {});
     world.vis = new Uint8Array(W * H);
     world.stack = new Int32Array(W * H);
     world.dist = new Uint16Array(W * H);
-    BQ = [0, 1, 2, 3].map(() => new Int32Array(W * H));
+    BQ = Array.from({ length: NB }, () => new Int32Array(W * H));
     world.chunks = [];
     // destructible layers: the city behind (back) and the main building (front)
     L.rooms = [];
@@ -643,7 +643,9 @@ var GW = window.GW || (window.GW = {});
   // path got longer than in the intact building by more than SPAN pixels of horizontal run has
   // lost its support: long cantilevers and floors bridged over big holes snap off and fall.
   const C_DN = 1, C_SIDE = 3, SPAN = 16, SLACK = SPAN * C_SIDE, NOLIM = 0xfffe;
-  let BQ = null; const BN = new Int32Array(4);
+  // Dial's algorithm needs more buckets than the dearest step (a diagonal down costs C_SIDE + C_DN = 4)
+  const NB = C_SIDE + C_DN + 1;
+  let BQ = null; const BN = new Int32Array(NB);
   function stressFlood(ly, lim) {
     const W = L.W, P = ly.b.p, vis = world.vis, dist = world.dist, anch = ly.anch, bb = ly.bb;
     for (let y = bb.y0; y <= bb.y1; y++) { vis.fill(0, y * W + bb.x0, y * W + bb.x1 + 1); dist.fill(0xffff, y * W + bb.x0, y * W + bb.x1 + 1); }
@@ -657,12 +659,12 @@ var GW = window.GW || (window.GW = {});
       if (vis[j] || nd >= dist[j] || !(P[j] >>> 24)) return;
       if (lim && nd > lim[j]) return;
       dist[j] = nd;
-      const q = nd & 3;
+      const q = nd % NB;
       if (BN[q] < cap) BQ[q][BN[q]++] = j;
     };
     let cur = 0, empty = 0;
-    while (empty < 4) {
-      const b = cur & 3, q = BQ[b];
+    while (empty < NB) {
+      const b = cur % NB, q = BQ[b];
       if (!BN[b]) { cur++; empty++; continue; }
       empty = 0;
       while (BN[b]) {

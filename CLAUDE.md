@@ -25,7 +25,7 @@ python -m engine mocap search|fetch|list                    # клипы Mixamo 
 - `engine/music/tiktok.py`: радар звуков ниши (yt-dlp), загрузка звука, официальный TikTok Research API.
 - `engine/planner.py`: бриф (Claude API или правила) и сборка сценария из шаблонов.
 - `engine/blender/`: 3D-путь: `kit.py` (сцена, материалы, скелет, IK), `props.py`, `mocap.py`, `post.py`, `run.py`, `films/`.
-- `wallpapers/ggntu/`: живые пиксельные обои для Lively Wallpaper (4 локации Грозного, включая Грозный Молл с набережной; разрушаемые здания и город, 70 оружий, погода, персонажи «Атаги против Курчалоя» и нефоры). Описание в его README, архив для Lively: `python wallpapers/ggntu/pack.py` → `output/ggntu-wallpaper.zip`.
+- `wallpapers/ggntu/`: живые пиксельные обои для Lively Wallpaper (7 локаций Грозного и 2 помещения: холл ГГНТУ и студия в Шайбе; разрушение с нагрузкой и твёрдыми обломками, квартиры за фасадами, 100 оружий, 6 управляемых юнитов, 33 ивента, погода, персонажи «Атаги против Курчалоя» и нефоры). Описание в его README, архив для Lively: `python wallpapers/ggntu/pack.py` → `output/ggntu-wallpaper.zip`.
 
 ## Правила
 - Весь текст в видео только на английском (ярлыки, субтитры, окна, финальная карточка). Подпись к посту и хэштеги тоже на английском. `make` по умолчанию `--lang en`.
