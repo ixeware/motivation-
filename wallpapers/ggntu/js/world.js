@@ -715,6 +715,7 @@ var GW = window.GW || (window.GW = {});
     world.rb = { active: true, phase: 0, t: 0, y: L.gy - 1 };
     GW.sfx.build();
     if (GW.fx) GW.fx.clearFires();
+    if (GW.weapons && GW.weapons.onRebuild) GW.weapons.onRebuild();
   };
 
   world.updateRebuild = function (dt) {

@@ -679,7 +679,10 @@ var GW = window.GW || (window.GW = {});
     if (Wp.held && w.stop) w.stop();
     Wp.held = false;
   };
-  Wp.busy = function () { return ents.length > 0 || Wp.held; };
+  // placed charges and stuck nails wait quietly: they do not hold back the rebuild
+  Wp.PASSIVE = new Set(['c4', 'mine', 'barrel', 'nails']);
+  Wp.busy = function () { return Wp.held || ents.some(e => !e.passive && !Wp.PASSIVE.has(e.k)); };
+  Wp.onRebuild = function () { for (let i = ents.length - 1; i >= 0; i--) if (ents[i].k === 'nails') ents.splice(i, 1); };
 
   // ---------- force fields (black hole, tornado, or any entity with field()) ----------
   // An entity's field(o, dt, mass) pushes o.vx/o.vy and returns 0 (outside), 1 (pulled) or 2 (swallowed).
