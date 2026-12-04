@@ -51,6 +51,7 @@ var GW = window.GW || (window.GW = {});
   // A fire emitter. Building fires slowly eat and scorch the wall around them.
   fx.fireAt = function (x, y, ttl, size, gen) {
     const W = GW.world;
+    if (W.inWater && W.inWater(y)) return;
     if (fires.length > 90) return;
     let on = W.anySolidNear(x | 0, y | 0, 1);
     if (!on && y < W.L.gy) {
@@ -67,7 +68,12 @@ var GW = window.GW || (window.GW = {});
     o = o || {};
     const W = GW.world, L = W.L;
     W.carve(x, y, r, { debris: o.debris, speed: o.speed });
-    if (y >= L.gy - 4) W.crater(x, Math.max(y, L.gy + 2), r * (o.crater || 0.9));
+    if (W.inWater && W.inWater(y)) {
+      // a water column instead of a crater
+      for (let i = 0; i < Math.min(120, 20 + r * 6); i++) fx.drop(x + rnd(-r, r) * 0.6, y, rnd(-40, 40) * (1 + r / 20), -rnd(60, 160 + r * 8), Math.random() < 0.5 ? '#bfe6ee' : '#7fc3cf');
+      for (let i = 0; i < r; i++) fx.smoke(x + rnd(-r, r) * 0.5, y - rnd(0, 6), 'steam', rnd(2, 4), rnd(-8, 8), rnd(-20, -6), rnd(1, 2.5));
+      fx.ring(x, y, r * 2, 60, '#d8f4f8');
+    } else if (y >= L.gy - 4) W.crater(x, Math.max(y, L.gy + 2), r * (o.crater || 0.9));
     const n = Math.min(170, 14 + r * 7);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, d = rnd(0, r * 0.6), sp = rnd(15, 40 + r * 6);

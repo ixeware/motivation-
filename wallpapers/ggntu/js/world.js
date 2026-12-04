@@ -221,7 +221,7 @@ var GW = window.GW || (window.GW = {});
       x += w + ((rnd(0, 3)) | 0);
     }
 
-    // indestructible landmarks of the scene (e.g. the mosque)
+    // indestructible landmarks of the scene, if a scene has any
     if (world.scene.staticBg) world.scene.staticBg(L, pb, pl);
     world.bg = mk(W, H); world.bg.x.putImageData(pb.img, 0, 0);
     world.bgLit = mk(W, H); world.bgLit.x.putImageData(pl.img, 0, 0);
@@ -231,6 +231,7 @@ var GW = window.GW || (window.GW = {});
   world.genGround = function () {
     const { W, H, gy } = L; const b = L.b;
     const p = painter(W, H);
+    if (world.scene.ground) { world.scene.ground(L, p); world.ground = mk(W, H); world.ground.x.putImageData(p.img, 0, 0); return; }
     const plaza = hex32('#cec7b9'), tileH = hex32('#bbb3a5'), tileV = hex32('#c1b9ab'), shadow = hex32('#a39b8d'), shadow2 = hex32('#b6ae9f');
     for (let y = gy; y < H; y++) {
       const r = y - gy;
@@ -551,8 +552,10 @@ var GW = window.GW || (window.GW = {});
     }
   }
   world.pxEllipse = pxEllipse;
+  world.inWater = (y) => L.waterY !== undefined && y >= L.waterY - 1;
   world.crater = function (x, y, r) {
     if (y < L.gy + 1) y = L.gy + 1 + Math.min(4, r * 0.2);
+    if (world.inWater(y)) return;
     const ctx = world.decal.x;
     const rx = r * 1.15, ry = Math.max(1.5, r * 0.32);
     pxEllipse(ctx, x, y, rx + 3, ry + 1.5, 'rgba(40,32,26,0.35)');
@@ -566,12 +569,12 @@ var GW = window.GW || (window.GW = {});
     hit();
   };
   world.scorchFloor = function (x, y, r) {
-    if (y < L.gy) return;
+    if (y < L.gy || world.inWater(y)) return;
     pxEllipse(world.decal.x, x, y, r * 1.2, Math.max(1, r * 0.35), 'rgba(25,20,16,0.28)');
     hit();
   };
   world.decalDot = function (x, y, c) {
-    if (y < L.gy || y >= L.H) return;
+    if (y < L.gy || y >= L.H || world.inWater(y)) return;
     const ctx = world.decal.x;
     ctx.fillStyle = typeof c === 'number' ? css32(c) : c;
     ctx.fillRect(x | 0, y | 0, 1, 1);
@@ -875,6 +878,29 @@ var GW = window.GW || (window.GW = {});
     if (world.rb.active && world.rb.phase === 1) {
       ctx.fillStyle = 'rgba(255,240,160,0.55)';
       ctx.fillRect(0, world.rb.y, L.playW, 1);
+    }
+  };
+
+  // the river: rippled reflection of the city and the building, moving glints
+  world.drawWater = function (ctx, t, lights, alpha) {
+    if (L.waterY === undefined) return;
+    const y0 = L.waterY, h = L.H - y0;
+    ctx.globalAlpha = alpha;
+    const srcs = lights ? [world.back.litCan.c, world.front.litCan.c] : [world.back.can.c, world.front.can.c];
+    for (let k = 1; k < h; k++) {
+      const sy = L.gy - 1 - Math.floor(k * 1.7);
+      if (sy < 0) break;
+      const off = Math.round(Math.sin(t * 1.8 + k * 0.9) * (0.6 + k * 0.05));
+      for (const s of srcs) ctx.drawImage(s, 0, sy, L.W, 1, off, y0 + k, L.W, 1);
+    }
+    ctx.globalAlpha = 1;
+    if (!lights) {
+      ctx.fillStyle = 'rgba(200,235,240,0.35)';
+      for (let i = 0; i < 26; i++) {
+        const yy = y0 + 2 + ((i * 7) % (h - 3));
+        const xx = ((i * 97 + t * (8 + (i % 4) * 3)) % (L.W + 20)) - 10;
+        ctx.fillRect(Math.round(xx), yy, 3 + (i % 3), 1);
+      }
     }
   };
 

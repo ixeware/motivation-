@@ -113,6 +113,26 @@ var GW = window.GW || (window.GW = {});
     summer: ['#3d7a2e', '#5a9a40', '#2c5a22'], spring: ['#4f9a3a', '#f2b8d0', '#3a7a2c'],
     autumn: ['#c9772a', '#e8b33a', '#9a4a22'], burned: ['#2a2420', '#3c332c', '#1a1614'],
   };
+  const hash = x => U.hash2(x | 0, 77);
+  function boatSprite(colHex) {
+    const w = 22, h = 9;
+    const p = U.painter(w, h);
+    const hull = U.hex32('#f2f2ee'), hullD = U.hex32('#c9ccce'), stripe = U.hex32('#2f5c9a'), roof = U.hex32(colHex), glass = U.hex32('#1b2a33'), rail = U.hex32('#9aa0a6');
+    for (let x = 6; x < 15; x++) { p.set(x, 0, roof); p.set(x, 1, x === 6 || x === 14 ? roof : glass); p.set(x, 2, x === 6 || x === 14 || x === 10 ? hull : glass); }
+    for (let x = 2; x < 19; x++) p.set(x, 3, x % 3 === 0 ? rail : 0);
+    for (let r = 4; r < 8; r++) {
+      const cut = r - 4;
+      for (let x = 0; x < w - cut * 2; x++) p.set(x, r, r === 5 ? stripe : r === 7 ? hullD : hull);
+    }
+    p.set(0, 3, roof); p.set(0, 2, roof);
+    const can = U.mk(w * 2, h);
+    const img = new ImageData(w * 2, h);
+    const dst = new Uint32Array(img.data.buffer);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { dst[y * w * 2 + x] = p.p[y * w + x]; dst[y * w * 2 + w + (w - 1 - x)] = p.p[y * w + x]; }
+    can.x.putImageData(img, 0, 0);
+    return { c: can.c, w, h };
+  }
+
   function treeSprite(burned, season) {
     const p = U.painter(13, 16);
     const key = burned ? 'burned' : season || 'summer';
@@ -147,15 +167,24 @@ var GW = window.GW || (window.GW = {});
     A.treeImgs = {}; for (const s of ['summer', 'spring', 'autumn', 'winter']) A.treeImgs[s] = treeSprite(false, s);
     A.treeImg = A.treeImgs.summer; A.treeBurn = treeSprite(true);
     const b = L.b;
+    const sp = (GW.world.scene && GW.world.scene.props) || {};
+    A.water = !!sp.water;
     for (let x = 14; x < L.playW + 30; x += 44 + ((x * 7) % 9)) {
       if (Math.abs(x - b.cx) < 34) continue;
-      A.props.push({ k: 'tree', x, y: L.gy + 25, burned: false, ph: rnd(0, 6) });
+      A.props.push({ k: 'tree', x, y: L.gy + (A.water ? 19 : 25), burned: false, ph: rnd(0, 6), planter: A.water });
     }
     for (let x = 36; x < L.playW; x += 66) {
       if (Math.abs(x - b.cx) < 24) continue;
-      A.props.push({ k: 'lamp', x, y: L.gy + 21 });
+      A.props.push({ k: 'lamp', x, y: L.gy + (A.water ? 20 : 21) });
     }
-    const sp = (GW.world.scene && GW.world.scene.props) || {};
+    if (sp.umbrellas) {
+      // riverside cafe terraces
+      const cols = ['#c0392b', '#c0392b', '#e8e2d0', '#2f6a5a'];
+      for (let x = b.bx0 + 52; x < b.bx1 - 20; x += 15) {
+        if (Math.abs(x - b.cx) < 36 || hash(x) < 0.25) continue;
+        A.props.push({ k: 'umbrella', x, y: L.gy + 5, col: cols[(hash(x * 3) * cols.length) | 0] });
+      }
+    }
     if (sp.pump) {
       const pjx = clamp(b.bx0 + 52, 30, L.playW - 40);
       A.props = A.props.filter(p => Math.abs(p.x - pjx) > 18);
@@ -230,9 +259,10 @@ var GW = window.GW || (window.GW = {});
     if (A.cars.length > 9) return null;
     const lane = Math.random() < 0.5 ? 0 : 1;
     const suv = Math.random() < 0.3;
-    const spr = carSprite(suv, pick(CAR_COLS));
+    const spr = A.water ? boatSprite(pick(['#2f5c9a', '#c0392b', '#e0ad35', '#3c6e47'])) : carSprite(suv, pick(CAR_COLS));
     const dir = lane === 0 ? -1 : 1;
     const car = { spr, lane, dir, y: lane === 0 ? L.carLaneFar : L.carLaneNear, x: dir < 0 ? L.W + 24 : -24, v: rnd(38, 62), cur: 0, state: 'drive', t: 0, ang: 0, va: 0, vx: 0, vy: 0, stopT: 0, honked: false };
+    if (A.water) { car.boat = true; car.v = rnd(12, 22); car.ph = rnd(0, 6); }
     car.cur = car.v;
     A.cars.push(car);
     return car;
@@ -310,7 +340,7 @@ var GW = window.GW || (window.GW = {});
     }
   };
   function ejectDriver(c) {
-    if (c.ejected) return;
+    if (c.ejected || c.boat) return;
     c.ejected = true;
     const s = baseStudent();
     s.x = c.x; s.y = c.y; s.ly = c.y; s.state = 'flee'; s.sp = rnd(55, 75);
@@ -338,6 +368,7 @@ var GW = window.GW || (window.GW = {});
     for (const p of A.props) {
       const d = Math.hypot(p.x - x, p.y - 6 - y);
       if (d > r) continue;
+      if (p.k === 'umbrella' && !p.burned) { p.burned = true; for (let i = 0; i < 4; i++) GW.fx.fire(p.x + rnd(-4, 4), p.y - 12, rnd(-6, 6), rnd(-20, -8), rnd(0.3, 0.6), 1); }
       if (p.k === 'tree' && !p.burned) { p.burned = true; for (let i = 0; i < 10; i++) GW.fx.leaf(p.x + rnd(-5, 5), p.y - 10 + rnd(-4, 4), Math.random() < 0.5); }
       if (p.k === 'pump' && !p.broken) { p.broken = true; GW.fx.fireAt(p.x, p.y - 4, 6); }
     }
@@ -496,13 +527,18 @@ var GW = window.GW || (window.GW = {});
         const ground = c.lane === 0 ? L.carLaneFar : L.carLaneNear;
         if (c.y >= ground && c.vy > 0) {
           c.y = ground; c.vy *= -0.25; c.vx *= 0.5; c.va *= 0.5;
-          if (Math.abs(c.vy) < 30) {
+          if (c.boat) { c.state = 'sink'; c.t = 0; for (let k = 0; k < 24; k++) GW.fx.drop(c.x + rnd(-8, 8), c.y, rnd(-50, 50), rnd(-140, -40), '#bfe6ee'); GW.sfx.thud(c.x); }
+          else if (Math.abs(c.vy) < 30) {
             c.state = 'wreck'; c.t = 0; c.ang = Math.round(c.ang / Math.PI) * Math.PI; GW.sfx.thud(c.x);
             if (Math.abs(c.ang) < 0.1) ejectDriver(c);
             for (const o of cars) if (o !== c && o.state === 'drive' && o.lane === c.lane && Math.abs(o.x - c.x) < (o.spr.w + c.spr.w) / 2) { o.state = 'wreck'; o.t = 0; o.burning = Math.random() < 0.5; ejectDriver(o); GW.sfx.crumble(o.x, 200); }
           }
         }
         if (c.x < -60 || c.x > L.W + 60 || c.y > L.H + 40) { cars.splice(i, 1); continue; }
+      } else if (c.state === 'sink') {
+        c.y += 5 * dt; c.fade = Math.max(0, 1 - c.t / 3);
+        if (Math.random() < dt * 8) GW.fx.drop(c.x + rnd(-6, 6), c.y - 3, rnd(-10, 10), rnd(-40, -10), '#bfe6ee');
+        if (c.t > 3) { cars.splice(i, 1); continue; }
       } else if (c.state === 'drive' && c.burning) {
         c.cur = 0; c.burnT = (c.burnT || 0) + dt;
         if (Math.random() < dt * 25) GW.fx.fire(c.x + rnd(-5, 5), c.y - 6 + rnd(-2, 2), rnd(-4, 4), rnd(-25, -10), rnd(0.3, 0.6), 1);
@@ -566,6 +602,7 @@ var GW = window.GW || (window.GW = {});
     else if (s.state === 'phone') f = 5;
     else if (s.state === 'help') f = Math.abs((s.target ? s.target.x : s.x) - s.x) > 5 ? (((s.anim * 6) | 0) % 2 ? 1 : 2) : 5;
     else if (s.state === 'fly') f = 3;
+    if (s.ch && s.ch.skate && (s.state === 'walk' || s.state === 'flee')) f = 0;
     const fh = s.sheet.fh || 11;
     const sx = f * 7, sy = row * fh;
     if (s.alpha < 1) ctx.globalAlpha = Math.max(0, s.alpha);
@@ -585,7 +622,7 @@ var GW = window.GW || (window.GW = {});
     } else if (s.state === 'cover') {
       ctx.drawImage(s.sheet, 0, sy, 7, fh, Math.round(s.x) - 3, Math.round(s.y) - Math.round(fh * 0.6) + 1, 7, Math.round(fh * 0.6));
     } else {
-      ctx.drawImage(s.sheet, sx, sy, 7, fh, Math.round(s.x) - 3, Math.round(s.y) - fh + 1, 7, fh);
+      ctx.drawImage(s.sheet, sx, sy, 7, fh, Math.round(s.x) - 3, Math.round(s.y) - fh + 1 + (s.hop || 0), 7, fh);
       if (s.ch && GW.chars) GW.chars.drawItem(ctx, s, t);
     }
     ctx.globalAlpha = 1;
@@ -620,7 +657,9 @@ var GW = window.GW || (window.GW = {});
     const sx = c.dir > 0 ? 0 : w;
     if (c.fade !== undefined) ctx.globalAlpha = Math.max(0, c.fade);
     if (c.state === 'drive') {
-      ctx.drawImage(c.spr.c, sx, 0, w, h, Math.round(c.x - w / 2), Math.round(c.y - h + 1), w, h);
+      const bob = c.boat ? Math.round(Math.sin(GW.realT * 2 + c.ph) * 0.8) : 0;
+      ctx.drawImage(c.spr.c, sx, 0, w, h, Math.round(c.x - w / 2), Math.round(c.y - h + 1) + bob, w, h);
+      if (c.boat) { ctx.fillStyle = 'rgba(220,245,250,0.6)'; ctx.fillRect(Math.round(c.x - c.dir * (w / 2 + 2)) - 2, Math.round(c.y), 5, 1); }
       if (c.frozen > 0) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#bfefff'; ctx.fillRect(Math.round(c.x - w / 2), Math.round(c.y - h + 1), w, h); ctx.globalAlpha = 1; }
     } else {
       ctx.save();
@@ -635,8 +674,18 @@ var GW = window.GW || (window.GW = {});
   }
 
   function drawProp(ctx, p, t) {
+    if (p.k === 'umbrella') {
+      const x = Math.round(p.x), y = Math.round(p.y);
+      ctx.fillStyle = '#5a4a3a'; ctx.fillRect(x - 3, y - 4, 7, 1); ctx.fillRect(x - 3, y - 3, 1, 3); ctx.fillRect(x + 3, y - 3, 1, 3);
+      ctx.fillStyle = '#3a3d44'; ctx.fillRect(x, y - 12, 1, 8);
+      ctx.fillStyle = p.col; ctx.fillRect(x - 1, y - 14, 3, 1); ctx.fillRect(x - 3, y - 13, 7, 1); ctx.fillRect(x - 5, y - 12, 11, 1);
+      ctx.fillStyle = '#f2efe6'; ctx.fillRect(x - 5, y - 11, 1, 1); ctx.fillRect(x - 1, y - 11, 1, 1); ctx.fillRect(x + 3, y - 11, 1, 1);
+      if (p.burned) { ctx.fillStyle = '#2a2420'; ctx.fillRect(x - 5, y - 12, 11, 1); }
+      return;
+    }
     if (p.k === 'tree') {
       const sway = p.burned ? 0 : Math.round(Math.sin(t * 0.9 + p.ph) * 0.6);
+      if (p.planter) { ctx.fillStyle = '#8f8a80'; ctx.fillRect(Math.round(p.x) - 4, Math.round(p.y) - 3, 9, 3); ctx.fillStyle = '#b5b0a5'; ctx.fillRect(Math.round(p.x) - 4, Math.round(p.y) - 3, 9, 1); }
       ctx.drawImage(p.burned ? A.treeBurn : (A.treeImgs[A.season] || A.treeImg), Math.round(p.x) - 6 + sway, Math.round(p.y) - 15);
     } else if (p.k === 'lamp') {
       ctx.fillStyle = '#4b4e55'; ctx.fillRect(p.x, p.y - 18, 1, 18);
@@ -671,7 +720,7 @@ var GW = window.GW || (window.GW = {});
         ctx.fillStyle = g; ctx.fillRect(p.x - 16, p.y - 32, 32, 32);
       }
       for (const c of A.cars) {
-        if (c.state !== 'drive') continue;
+        if (c.state !== 'drive' || c.boat) continue;
         const fx0 = c.x + c.dir * c.spr.w / 2, fy = c.y - (c.spr.h > 8 ? 3 : 3);
         ctx.fillStyle = 'rgba(255,236,170,' + (0.16 * a).toFixed(3) + ')';
         for (let k = 1; k < 26; k++) ctx.fillRect(Math.round(fx0 + c.dir * k), Math.round(fy - k * 0.15), 1, Math.max(1, Math.round(1 + k * 0.3)));
@@ -681,7 +730,7 @@ var GW = window.GW || (window.GW = {});
       ctx.fillStyle = '#fff2c0';
       for (const p of A.props) if (p.k === 'lamp') { ctx.fillRect(p.x - 2, p.y - 17, 1, 1); ctx.fillRect(p.x + 2, p.y - 17, 1, 1); }
       for (const c of A.cars) {
-        if (c.state !== 'drive') continue;
+        if (c.state !== 'drive' || c.boat) continue;
         const hx = c.dir > 0 ? Math.round(c.x - c.spr.w / 2) + c.spr.w - 1 : Math.round(c.x - c.spr.w / 2);
         const ty = Math.round(c.y - c.spr.h + 1) + (c.spr.h > 8 ? 5 : 4);
         ctx.fillStyle = '#fff2c0'; ctx.fillRect(hx, ty, 1, 1);

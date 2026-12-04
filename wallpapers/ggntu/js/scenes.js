@@ -67,21 +67,26 @@ var GW = window.GW || (window.GW = {});
     for (let y = tBase; y < tBase + 6; y++) for (let x = tx - 9; x <= tx + 9; x++) if (Math.abs(x - tx) < 9 - (tBase + 6 - y)) pb.set(x, y, hex32('#7e9a86'));
     for (let x = tx - 9; x <= tx + 9; x++) anchor(x, tBase + 5);
 
-    // classical dome building (left)
-    const dx0 = b.bx0 + 30, dw = 50, dTop = gy - 86, dcx = dx0 + 25;
-    const wh = hex32('#e4e2dc'), whD = hex32('#c6c4bd'), col = hex32('#f4f2ec');
-    pb.rect(dx0, dTop, dw, 30, wh);
-    for (let x = dx0; x < dx0 + dw; x++) anchor(x, dTop + 29);
-    pb.rect(dx0 - 2, dTop - 2, dw + 4, 2, whD);
-    for (let x = dx0 + 2; x < dx0 + dw - 2; x += 4) pb.rect(x, dTop + 2, 2, 24, col);
-    for (let x = dx0 + 2; x < dx0 + dw - 2; x += 4) pb.rect(x + 2, dTop + 2, 1, 24, whD);
-    pb.rect(dcx - 9, dTop - 9, 18, 7, wh);
-    for (let x = dcx - 8; x < dcx + 8; x += 3) pb.rect(x, dTop - 8, 1, 5, whD);
-    const domeC = hex32('#7d978f'), domeL = hex32('#a7bcb4'), domeD = hex32('#61786f');
-    for (let y = -11; y < 0; y++) for (let x = -11; x <= 11; x++) {
-      if (x * x / 121 + y * y / 121 <= 1) pb.set(dcx + x, dTop - 9 + y, x < -4 ? domeL : x > 5 ? domeD : domeC);
+    // Дом печати: blue glass with green stripes and a white pylon (left)
+    {
+      const dx0 = b.bx0 + 30, dw = 52, dTop = gy - 94, dBot = gy - 58;
+      const navy = hex32('#2a4f96'), navyL = hex32('#4a72c0'), green = hex32('#3fa05a'), white = hex32('#eef0f2'), whiteD = hex32('#c9ced6');
+      for (let y = dTop; y <= dBot; y++) for (let x = dx0; x < dx0 + dw; x++) {
+        const i = x - dx0, r = y - dTop;
+        let c;
+        if (i < 9) c = i === 8 ? whiteD : white;
+        else if (r < 2) c = white;
+        else {
+          c = ((r - 2) % 5 === 4) ? green : (((x + y) % 17) < 2 ? navyL : navy);
+          if ((i - 9) % 6 === 0) c = mix32(c, 0.8);
+          if (c === navy && hash2((i / 6) | 0, (r / 5) | 0) < 0.4) pl.set(x, y, hex32('#d9ecff'));
+        }
+        pb.set(x, y, c);
+      }
+      for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (x * x + y * y <= 10) pb.set(dx0 + 4 + x, dTop + 8 + y, x * x + y * y <= 3 ? white : navy);
+      for (const ax of [dx0 + 20, dx0 + 36, dx0 + 44]) for (let y = dTop - 6; y < dTop; y++) pb.set(ax, y, whiteD);
+      for (let x = dx0; x < dx0 + dw; x++) anchor(x, dBot);
     }
-    pb.rect(dcx, dTop - 25, 1, 5, hex32('#c7b26a'));
 
     // oil derrick
     const ox = b.bx0 + 124, oBase = gy - 56, oTop = gy - 132;
@@ -104,29 +109,12 @@ var GW = window.GW || (window.GW = {});
     pl.set(ox, oTop - 3, hex32('#ff3a2a'));
     pb.set(ox, oTop - 3, hex32('#a03028'));
 
-    // Grozny-City-like glass towers (right)
-    const towers = [[b.cx + 54, 22, 194], [b.cx + 84, 17, 158], [b.cx + 110, 26, 176], [b.cx + 145, 16, 136], [b.bx0 + 88, 14, 118]];
-    for (const [x0, w, hgt] of towers) {
-      const top = Math.max(6, gy - hgt);
-      const g0 = hex32('#5f8ba7'), gL = hex32('#7ea7c0'), gD = hex32('#46708b'), fin = hex32('#c7d2da');
-      for (let y = top; y < gy - 40; y++) {
-        const rowTop = y - top;
-        let inset = rowTop < 8 ? Math.round((8 - rowTop) / 2.5) : 0;
-        for (let x = x0 + inset; x < x0 + w - inset; x++) {
-          const i = x - x0;
-          let c = g0;
-          if (i % 3 === 0) c = fin;
-          else if (i < 3) c = gL;
-          else if (i > w - 4) c = gD;
-          if (rowTop > 8 && rowTop % 4 === 0 && c !== fin) c = mix32(c, 0.88);
-          pb.set(x, y, c);
-          if (c !== fin && rowTop > 8 && rowTop % 4 !== 0 && hash2(((i / 3) | 0) + x0 * 7, ((rowTop / 4) | 0) + x0) < 0.33) pl.set(x, y, hex32(hash2(x0, rowTop) < 0.6 ? '#ffe4a6' : '#d4e8ff'));
-        }
-      }
-      for (let x = x0; x < x0 + w; x++) anchor(x, gy - 41);
-      pb.rect(x0 + (w >> 1), top - 8, 1, 8, hex32('#9aa6ae'));
-      pl.set(x0 + (w >> 1), top - 8, hex32('#ff4a3a'));
-    }
+    // Grozny-City towers (right): the clock tower, residential towers, the glass-dome tower
+    gcTower(L, pb, pl, b.cx + 52, 28, gy - 196, gy - 41, 'clock', anchor);
+    gcTower(L, pb, pl, b.cx + 86, 20, gy - 160, gy - 41, 'res', anchor);
+    gcTower(L, pb, pl, b.cx + 112, 24, gy - 176, gy - 41, 'dome', anchor);
+    gcTower(L, pb, pl, b.cx + 144, 18, gy - 138, gy - 41, 'res', anchor);
+    gcTower(L, pb, pl, b.bx0 + 90, 16, gy - 120, gy - 41, 'res', anchor);
   };
   SC.ggntu.front = function (L, pb, pl) {
     const { W, H, gy } = L; const b = L.b;
@@ -347,33 +335,103 @@ var GW = window.GW || (window.GW = {});
   const LIT = [hex32('#ffd98a'), hex32('#ffe9b5'), hex32('#d9ecff'), hex32('#ffe4a6')];
   const litPick = (a, b) => LIT[(hash2(a, b) * LIT.length) | 0];
 
-  // Glass skyscraper: fins, floor bands, tapered crown, spire.
-  function glassTower(L, pb, pl, x0, w, top, base, o) {
-    o = o || {};
+  // Grozny-City towers after photos: white frames with dark-blue glass bands and window grids.
+  // kind 'clock' (setbacks, white crown, the big round clock), 'res' (blue glass ribbon with an
+  // arched top), 'dome' (glass curtain wall with a white grid and a blue glass dome).
+  function gcTower(L, pb, pl, x0, w, top, base, kind, anchor) {
     const { set, lit } = painterOps(L, pb, pl);
-    const g0 = hex32(o.glass || '#4f86a8'), gL = hex32(o.glassL || '#73a6c4'), gD = hex32(o.glassD || '#3a6886'), fin = hex32(o.fin || '#d3dde3'), band = hex32(o.band || '#e8eef2');
-    const crown = o.crown || 10, step = o.fin === null ? 99 : (o.finStep || 3);
-    for (let y = top; y <= base; y++) {
-      const rt = y - top;
-      const inset = rt < crown ? Math.round((crown - rt) / (o.sharp ? 1.2 : 2.5)) : 0;
-      for (let x = x0 + inset; x < x0 + w - inset; x++) {
-        const i = x - x0;
-        let c = g0;
-        if (i % step === 0) c = fin;
-        else if (i - inset < 2) c = gL;
-        else if (x > x0 + w - inset - 3) c = gD;
-        const fl = rt - crown;
-        if (fl >= 0 && fl % 4 === 0) c = (o.bands && ((fl / 4) | 0) % 4 === 0) ? band : (c === fin ? fin : mix32(c, 0.86));
-        if (((x * 2 + y) % 41) < 2 && c !== fin) c = mix32(c, 1.18);
-        set(x, y, c);
-        if (c !== fin && c !== band && fl > 0 && fl % 4 !== 0 && hash2(((i / step) | 0) + x0 * 7, ((fl / 4) | 0) + x0) < (o.litP || 0.33)) lit(x, y, litPick(x0 + ((i / step) | 0), (fl / 4) | 0));
+    const W = hex32('#eef0f2'), WS = hex32('#d3d8de'), WD = hex32('#a9b1bc'), NV = hex32('#1f3a6a'), NL = hex32('#2d5291'), NH = hex32('#7091c6'), WIN = hex32('#25406f'), LED = hex32('#ffffff');
+    const glassAt = (x, y) => (((x * 2 + y) % 29) < 2 ? NH : (((y / 3) | 0) % 2 ? NV : NL));
+    const litW = (x, y, seed) => { if (hash2(seed, ((base - y) / 4) | 0) < 0.42) lit(x, y, litPick(seed, ((base - y) / 4) | 0)); };
+    const cx = x0 + (w >> 1);
+    if (kind === 'clock') {
+      const r = Math.max(4, Math.round(w * 0.2));
+      if (top - 2 * r < 2) top = 2 * r + 2;
+      const crownY = top + 10, setY = top + Math.round((base - top) * 0.24);
+      const band = Math.max(4, Math.round(w * 0.3)), side = Math.max(2, Math.round(w * 0.12)), c0 = (w - band) >> 1;
+      for (let y = crownY; y <= base; y++) {
+        const inset = y < setY ? 2 : 0;
+        for (let x = x0 + inset; x < x0 + w - inset; x++) {
+          const i = x - x0;
+          const inC = i >= c0 && i < c0 + band;
+          const inS = (i >= inset + 2 && i < inset + 2 + side) || (i < w - inset - 2 && i >= w - inset - 2 - side);
+          let c;
+          if (x === x0 + inset) c = WS;
+          else if (x === x0 + w - inset - 1) c = WD;
+          else if (inC || inS) {
+            c = glassAt(x, y);
+            if (inC && (i - c0) % 4 === 0) c = WS;
+            else if ((base - y) % 4 === 0) c = mix32(c, 0.85);
+            else litW(x, y, x0 * 3 + (inC ? 1 : 2) + ((i / 3) | 0));
+          } else {
+            c = W;
+            if (i % 3 === 1 && (base - y) % 4 >= 1 && (base - y) % 4 <= 2) { c = WIN; litW(x, y, x0 * 5 + i); }
+          }
+          if (y === setY || y === setY + 1) { c = W; lit(x, y, hex32('#dbe9ff')); }
+          set(x, y, c);
+        }
       }
+      const ci = Math.round(w * 0.16);
+      for (let y = top; y < crownY; y++) for (let x = x0 + ci; x < x0 + w - ci; x++) {
+        let c = ((x - x0) % 3 === 1 && (y - top) % 3 === 1) ? WIN : W;
+        if (x === x0 + w - ci - 1) c = WD;
+        if (y === top) c = WS;
+        set(x, y, c);
+      }
+      const ccy = top - r + 1;
+      for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+        const d = Math.sqrt(x * x + y * y);
+        if (d > r + 0.3) continue;
+        const rim = d > r - 1.2;
+        set(cx + x, ccy + y, rim ? hex32('#7c8590') : hex32('#f4f4ef'));
+        if (!rim) lit(cx + x, ccy + y, hex32('#fff6dc'));
+      }
+      const dark = hex32('#23272f');
+      for (let k = 0; k < r - 1; k++) { set(cx, ccy - k, dark); lit(cx, ccy - k, dark); }
+      for (let k = 0; k < r - 2; k++) { const xx = cx + Math.round(k * 0.7), yy = ccy + Math.round(k * 0.7); set(xx, yy, dark); lit(xx, yy, dark); }
+      for (const [dx, dy] of [[0, -r + 1], [r - 1, 0], [0, r - 1], [-r + 1, 0]]) { set(cx + dx, ccy + dy, dark); lit(cx + dx, ccy + dy, dark); }
+      for (const ax of [x0 + ci + 2, x0 + w - ci - 3]) for (let y = top - 5; y < top; y++) set(ax, y, WD);
+    } else if (kind === 'res') {
+      const rw = Math.max(3, Math.round(w * 0.22)), c0 = (w - rw) >> 1;
+      for (let y = top; y <= base; y++) {
+        const crown = y < top + 4;
+        for (let x = x0 + (crown ? 1 : 0); x < x0 + w - (crown ? 1 : 0); x++) {
+          const i = x - x0;
+          let c;
+          if (crown) c = y === top ? WS : W;
+          else if (i === 0) c = WS;
+          else if (i === w - 1) c = WD;
+          else {
+            const u = (i - c0 + 0.5) / (rw / 2) - 1;
+            const archTop = top + 7 + Math.round((rw / 2) * (1 - Math.sqrt(Math.max(0, 1 - u * u))));
+            if (i >= c0 && i < c0 + rw && y >= archTop) { c = glassAt(x, y); if ((base - y) % 4 !== 0) litW(x, y, x0 * 7 + i); else c = mix32(c, 0.85); }
+            else { c = W; if (i % 3 === 1 && (base - y) % 4 >= 1 && (base - y) % 4 <= 2 && y > top + 5) { c = WIN; litW(x, y, x0 * 11 + i); } }
+          }
+          set(x, y, c);
+        }
+      }
+    } else {
+      const rr = Math.max(4, Math.round(w * 0.36));
+      if (top - rr < 2) top = rr + 2;
+      for (let y = top; y <= base; y++) for (let x = x0; x < x0 + w; x++) {
+        const i = x - x0;
+        let c;
+        if (y < top + 2) { c = W; lit(x, y, LED); }
+        else if (i < 2) c = i === 0 ? WS : W;
+        else if (i > w - 3) c = i === w - 1 ? WD : W;
+        else if (i % 4 === 1 || (base - y) % 4 === 0) c = W;
+        else { c = glassAt(x, y); litW(x, y, x0 * 13 + ((i / 4) | 0)); }
+        set(x, y, c);
+      }
+      for (let y = -rr; y < 0; y++) for (let x = -rr; x <= rr; x++) {
+        if (x * x + y * y > rr * rr) continue;
+        let c = (x + 300) % 3 === 0 ? W : (x < -rr * 0.3 && y < -rr * 0.3 ? NH : (x > rr * 0.4 ? NV : NL));
+        set(cx + x, top + y, c);
+        if (c !== W && hash2(x + 50, y + 50) < 0.3) lit(cx + x, top + y, hex32('#bcd4ff'));
+      }
+      set(cx, top - rr - 1, WS); set(cx, top - rr - 2, WS);
     }
-    if (o.spire !== false) {
-      const sx = x0 + (w >> 1);
-      for (let y = top - (o.spire || 8); y < top; y++) set(sx, y, hex32('#b9c3ca'));
-      lit(sx, top - (o.spire || 8), hex32('#ff4a3a'));
-    }
+    if (anchor) for (let x = x0; x < x0 + w; x++) anchor(x, base);
   }
 
   // Residential block: wall, window grid with balconies, roof edge.
@@ -455,40 +513,6 @@ var GW = window.GW || (window.GW = {});
     return { top, a, cy, base };
   }
 
-  // Heart of Chechnya mosque (indestructible, drawn into the static background).
-  function mosque(L, pb, pl, cx, base, s) {
-    s = s || 1;
-    const { set, lit } = painterOps(L, pb, pl);
-    const white = hex32('#eef0ec'), shade = hex32('#cdd2d4'), arch = hex32('#3b4a63'), dome = hex32('#c9d3da'), domeL = hex32('#eaf0f3'), domeD = hex32('#97a3ad'), gold = hex32('#e3c46a');
-    const hw = Math.round(36 * s), hh = Math.round(24 * s);
-    for (let y = base - hh; y <= base; y++) for (let x = cx - hw; x <= cx + hw; x++) {
-      let c = x > cx + hw - 3 ? shade : white;
-      const ax = (x - (cx - hw) - 3) % 7, ay = base - y;
-      if (ay > 4 && ay < hh - 5 && ax >= 0 && ax < 3 && x < cx + hw - 3) { c = arch; if (ay < hh - 7) lit(x, y, hex32('#ffd98a')); }
-      if (ay === hh - 3 || ay === 2) c = shade;
-      set(x, y, c);
-    }
-    const dr = Math.round(17 * s), dcy = base - hh - Math.round(5 * s);
-    for (let y = dcy; y <= base - hh; y++) for (let x = cx - dr - 1; x <= cx + dr + 1; x++) set(x, y, (x - cx) % 4 === 0 ? shade : white);
-    for (let y = -dr; y <= 0; y++) for (let x = -dr; x <= dr; x++) {
-      if (x * x + y * y > dr * dr) continue;
-      set(cx + x, dcy + y, x < -dr * 0.35 && y < -dr * 0.3 ? domeL : x > dr * 0.45 ? domeD : dome);
-    }
-    for (let y = dcy - dr - 5; y < dcy - dr; y++) set(cx, y, gold);
-    set(cx - 1, dcy - dr - 6, gold); set(cx + 1, dcy - dr - 6, gold); set(cx - 1, dcy - dr - 7, gold);
-    const mh = Math.round(92 * s);
-    for (const mx of [cx - hw - 3, cx - hw + 5, cx + hw - 5, cx + hw + 3]) {
-      for (let y = base - mh; y <= base; y++) {
-        const fromTop = y - (base - mh);
-        const wdt = fromTop < 6 ? 0 : 1;
-        for (let x = mx - wdt; x <= mx + wdt; x++) set(x, y, x > mx ? shade : white);
-        if (fromTop === 22 || fromTop === 44) { for (let x = mx - 2; x <= mx + 2; x++) set(x, y, shade); lit(mx, y - 1, hex32('#fff0c0')); }
-      }
-      set(mx, base - mh - 1, gold); set(mx, base - mh - 2, gold);
-      lit(mx, base - mh + 8, hex32('#fff0c0'));
-    }
-  }
-
   // ======================= ГРОЗНЫЙ-СИТИ =======================
   SC.city = { id: 'city', ru: 'ГРОЗНЫЙ-СИТИ', en: 'GROZNY CITY', props: {} };
   SC.city.layout = function (L) {
@@ -497,15 +521,14 @@ var GW = window.GW || (window.GW = {});
     const b = L.b = { cx, bx0: cx - half, bx1: cx + half, ax0: cx - 22, ax1: cx + 22 };
     b.podTop = L.gy - 28;
     b.towers = [
-      { x0: cx - 152, w: 46, top: Math.max(16, L.gy - 168), o: { glass: '#4b7fa6', bands: true, crown: 8 } },
-      { x0: cx - 36, w: 72, top: Math.max(12, L.gy - 200), o: { glass: '#3f7aa0', glassL: '#6aa3c6', crown: 18, sharp: true, spire: 10, bands: true } },
-      { x0: cx + 104, w: 44, top: Math.max(20, L.gy - 150), o: { glass: '#5389ab', crown: 8, bands: true } },
+      { x0: cx - 150, w: 44, top: Math.max(16, L.gy - 168), kind: 'res' },
+      { x0: cx - 34, w: 68, top: Math.max(34, L.gy - 196), kind: 'clock' },
+      { x0: cx + 104, w: 42, top: Math.max(24, L.gy - 156), kind: 'dome' },
     ].filter(t => t.x0 >= b.bx0 - 2 && t.x0 + t.w <= b.bx1 + 2);
-    b.top = Math.min(...b.towers.map(t => t.top)) - 12;
+    b.top = Math.min(...b.towers.map(t => t.top)) - 30;
     b.glassTop = b.podTop;
     b.doorX0 = cx - 10; b.doorX1 = cx + 10;
   };
-  SC.city.staticBg = function (L, pb, pl) { mosque(L, pb, pl, L.cx - 80, L.gy - 30, 0.95); };
   SC.city.back = function (L, pb, pl) {
     const gy = L.gy, b = L.b;
     let x = 0;
@@ -519,7 +542,7 @@ var GW = window.GW || (window.GW = {});
   SC.city.front = function (L, pb, pl) {
     const { set, lit } = painterOps(L, pb, pl);
     const gy = L.gy, b = L.b;
-    for (const t of b.towers) glassTower(L, pb, pl, t.x0, t.w, t.top, b.podTop, Object.assign({ litP: 0.38 }, t.o));
+    for (const t of b.towers) gcTower(L, pb, pl, t.x0, t.w, t.top, b.podTop, t.kind);
     // podium mall
     const stone = hex32('#5a5f68'), stoneL = hex32('#737983'), glass = hex32('#244a5c'), glassL = hex32('#3d6f86'), band = hex32('#d9dde0');
     for (let y = b.podTop; y < gy; y++) for (let x = b.bx0; x < b.bx1; x++) {
@@ -556,12 +579,11 @@ var GW = window.GW || (window.GW = {});
     b.glassTop = b.top;
     b.doorX0 = cx - 8; b.doorX1 = cx + 8;
   };
-  SC.shaiba.staticBg = function (L, pb, pl) { mosque(L, pb, pl, L.cx + 120, L.gy - 34, 0.8); };
   SC.shaiba.back = function (L, pb, pl, anchor) {
     const gy = L.gy, b = L.b;
-    glassTower(L, pb, pl, b.cx - 170, 30, gy - 175, gy - 1, { crown: 10, bands: true });
-    glassTower(L, pb, pl, b.cx - 132, 22, gy - 140, gy - 1, { crown: 6 });
-    glassTower(L, pb, pl, b.cx + 150, 26, gy - 160, gy - 1, { crown: 10, sharp: true });
+    gcTower(L, pb, pl, b.cx - 172, 30, gy - 178, gy - 1, 'clock');
+    gcTower(L, pb, pl, b.cx - 134, 22, gy - 142, gy - 1, 'res');
+    gcTower(L, pb, pl, b.cx + 148, 26, gy - 162, gy - 1, 'dome');
     let x = 0;
     while (x < L.W) {
       const w = 24 + ((hash2(x, 11) * 18) | 0), h = 40 + ((hash2(x, 13) * 40) | 0);
@@ -584,5 +606,187 @@ var GW = window.GW || (window.GW = {});
     for (let y = py; y < py + 8; y++) for (let x = px; x < px + w; x++) { const brd = y === py || y === py + 7 || x === px || x === px + w - 1; set(x, y, brd ? hex32('#1d2a44') : hex32('#2f5c8a')); lit(x, y, brd ? hex32('#1d2a44') : hex32('#3d72a8')); }
     const ops = { _c: 0, set fillStyle(v) { this._c = hex32(v); }, fillRect(x, y, ww, hh) { for (let j = y; j < y + hh; j++) for (let i = x; i < x + ww; i++) { set(i, j, this._c); lit(i, j, this._c); } } };
     GW.font.draw(ops, label, px + 2, py + 2, '#f4f4f0');
+  };
+
+  // ======================= ГРОЗНЫЙ МОЛЛ + НАБЕРЕЖНАЯ =======================
+  // River side of the mall: silver fins with stepped yellow panels, the cinema's glass prow
+  // with posters, a glass gallery on columns, the eight-point star canopy and its 43 m spire.
+  // In front: the embankment promenade, a granite wall and the Sunzha.
+  SC.mall = { id: 'mall', ru: 'ГРОЗНЫЙ МОЛЛ', en: 'GROZNY MALL', props: { water: true, umbrellas: true, nefors: true } };
+  SC.mall.layout = function (L) {
+    const cx = L.cx = Math.round(L.playW / 2);
+    const half = Math.min(205, Math.floor((L.playW - 12) / 2));
+    const b = L.b = { cx, bx0: cx - half, bx1: cx + half, ax0: cx - 20, ax1: cx + 20 };
+    b.roof = L.gy - 52;
+    b.starY = b.roof - 26;
+    b.top = b.starY - 9;
+    b.glassTop = b.roof;
+    b.doorX0 = cx - 9; b.doorX1 = cx + 9;
+    L.waterY = L.gy + 28;
+  };
+  SC.mall.back = function (L, pb, pl) {
+    const gy = L.gy, b = L.b;
+    gcTower(L, pb, pl, b.cx + 68, 30, gy - 184, gy - 1, 'clock');
+    gcTower(L, pb, pl, b.cx + 104, 22, gy - 150, gy - 1, 'res');
+    gcTower(L, pb, pl, b.cx + 132, 26, gy - 166, gy - 1, 'dome');
+    shaiba(L, pb, pl, b.cx - 70, gy - 1, 0.5);
+    let x = 0;
+    while (x < L.W) {
+      const w = 22 + ((hash2(x, 21) * 20) | 0), h = 54 + ((hash2(x, 23) * 34) | 0);
+      block(L, pb, pl, x, w, gy - h, gy - 1, { wall: hash2(x, 4) < 0.5 ? '#d9d2c2' : '#c4ccd2', litP: 0.35 });
+      x += w + 8 + ((hash2(x, 9) * 18) | 0);
+    }
+  };
+  SC.mall.front = function (L, pb, pl) {
+    const { set, lit } = painterOps(L, pb, pl);
+    const gy = L.gy, b = L.b, cx = b.cx;
+    const fin = hex32('#dde1e4'), finS = hex32('#c6cbcf'), finD = hex32('#a3aab0'), gold = hex32('#e2af38'), goldD = hex32('#b98a2b'), goldL = hex32('#f2cc63');
+    const glass = hex32('#2a5064'), glassL = hex32('#4b7d95'), mull = hex32('#17303b'), cap = hex32('#8b9298'), capL = hex32('#b4bac0');
+    const prowX1 = b.bx0 + 46, galX0 = b.bx1 - 72;
+    // main box: silver fins, stepped yellow panels, glazed shops on the ground floor
+    for (let x = prowX1; x < galX0; x++) for (let y = b.roof; y < gy; y++) {
+      const r = y - b.roof;
+      let c;
+      if (r < 2) c = r === 0 ? capL : cap;
+      else if (y >= gy - 11) {
+        c = (x - prowX1) % 24 === 0 ? finD : (y === gy - 11 ? finD : glass);
+        if (c === glass) { if (((x + y) % 19) < 2) c = glassL; lit(x, y, hex32('#ffd98a')); }
+      } else {
+        const m = x % 3;
+        c = m === 0 ? finD : m === 1 ? fin : finS;
+        const g = ((x - prowX1) / 6) | 0;
+        const ys = b.roof + 5 + (g % 7) * 3;
+        if (y >= ys && y < ys + 17 && g % 7 < 5) c = m === 0 ? goldD : (m === 1 ? goldL : gold);
+      }
+      set(x, y, c);
+    }
+    // tall yellow volume
+    for (let x = cx + 46; x < cx + 72; x++) for (let y = b.roof - 12; y < gy - 11; y++) {
+      const i = x - (cx + 46);
+      let c = i % 5 === 0 ? goldD : (y - b.roof) % 6 === 0 ? goldD : gold;
+      if (i === 0) c = goldL;
+      if (y === b.roof - 12) c = goldL;
+      set(x, y, c);
+    }
+    // cinema prow leaning out, with posters
+    const posters = ['#c0392b', '#2c3e8c', '#e67e22', '#16a085', '#8e44ad'];
+    for (let y = b.roof - 10; y < gy; y++) {
+      const xl = b.bx0 + 10 - Math.round((gy - y) * 0.22);
+      for (let x = xl; x < prowX1; x++) {
+        let c = ((x - xl) % 6 === 0 || (gy - y) % 9 === 0) ? mull : glass;
+        if (y === b.roof - 10 || x === xl) c = capL;
+        if (c === glass && ((x - y) % 23) < 2) c = glassL;
+        set(x, y, c);
+        if (c === glass && hash2((x / 6) | 0, ((gy - y) / 9) | 0) < 0.5) lit(x, y, hex32('#bfe0ff'));
+      }
+    }
+    for (let k = 0; k < 3; k++) {
+      const px = b.bx0 + 12 + k * 11, py = b.roof + 6;
+      const col = hex32(posters[(hash2(k, 5) * posters.length) | 0]);
+      for (let y = py; y < py + 14; y++) for (let x = px; x < px + 8; x++) {
+        const border = x === px || x === px + 7 || y === py || y === py + 13;
+        const c = border ? hex32('#111317') : (y > py + 9 ? hex32('#f2f2f2') : (hash2(x * 3, y) < 0.25 ? mix32(col, 1.3) : col));
+        set(x, y, c); if (!border) lit(x, y, c);
+      }
+    }
+    // glass gallery on columns (right)
+    for (let x = galX0; x < b.bx1; x++) {
+      for (let y = gy - 36; y < gy - 16; y++) {
+        let c = (y === gy - 36 || y === gy - 17) ? capL : ((x - galX0) % 7 === 0 ? mull : glass);
+        if (c === glass && ((x + y) % 17) < 2) c = glassL;
+        set(x, y, c);
+        if (c === glass) lit(x, y, hex32('#ffe2a8'));
+      }
+      for (let y = gy - 40; y < gy - 36; y++) set(x, y, (x % 4 === 0) ? cap : capL);
+      if ((x - galX0) % 18 < 2) for (let y = gy - 16; y < gy; y++) set(x, y, finD);
+    }
+    for (let k = 0; k < 16; k++) for (let w = 0; w < 6; w++) set(galX0 + 4 + k + w, gy - 1 - k, finS);
+    // entrance atrium
+    for (let x = cx - 24; x < cx + 24; x++) for (let y = b.roof - 4; y < gy; y++) {
+      let c = ((x - cx) % 6 === 0 || (gy - y) % 10 === 0) ? mull : glass;
+      if (c === glass && ((x + y) % 13) < 2) c = glassL;
+      set(x, y, c);
+      if (c === glass) lit(x, y, hex32('#ffe9b5'));
+    }
+    for (let y = gy - 12; y < gy; y++) for (let x = cx - 9; x < cx + 9; x++) { set(x, y, (x - cx) % 3 === 0 ? hex32('#5d7d88') : hex32('#0f2630')); lit(x, y, hex32('#ffcf7a')); }
+    // eight-point star canopy: folded planes with light strips on the edges
+    const pts = [[-62, 9], [-44, -3], [-27, 6], [-12, -7], [0, 2], [12, -7], [27, 6], [44, -3], [62, 9]];
+    const by = b.roof + 3, bottom = b.roof + 12;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      const up = y1 < y0;
+      for (let x = x0; x <= x1; x++) {
+        const tt = (x - x0) / (x1 - x0);
+        const yt = Math.round(by + y0 + (y1 - y0) * tt);
+        for (let y = yt; y <= bottom; y++) {
+          let c = y === yt ? hex32('#fbf6ea') : y >= bottom - 1 ? hex32('#9a9185') : (up ? hex32('#ebe4d4') : hex32('#c9c0ae'));
+          set(cx + x, y, c);
+          if (y === yt || y === bottom) lit(cx + x, y, hex32('#fff1c8'));
+        }
+      }
+    }
+    // a short column carrying the mall's eight-point star
+    const colTop = b.starY + 6;
+    for (let y = colTop; y < gy; y++) for (let x = cx - 2; x <= cx + 2; x++) {
+      const c = x === cx - 2 ? hex32('#f4ecda') : x === cx + 2 ? hex32('#b9ae98') : hex32('#e2d6bd');
+      set(x, y, c);
+      if (x === cx - 2 || x === cx + 2) lit(x, y, hex32('#ffe7b0'));
+    }
+    const BIG = [
+      '......#......',
+      '..#...#...#..',
+      '...#..#..#...',
+      '....#####....',
+      '....#####....',
+      '..#########..',
+      '#############',
+      '..#########..',
+      '....#####....',
+      '....#####....',
+      '...#..#..#...',
+      '..#...#...#..',
+      '......#......',
+    ];
+    BIG.forEach((row, j) => { for (let i = 0; i < 13; i++) if (row[i] === '#') { const c = (i + j) % 2 ? hex32('#f0c75a') : hex32('#e0ad35'); set(cx - 6 + i, b.starY - 6 + j, c); lit(cx - 6 + i, b.starY - 6 + j, hex32('#ffd86a')); } });
+
+    // GROZNY MALL sign with the star logo
+    const sx = cx - 112, sy = b.roof + 14;
+    const ops = { _c: 0, set fillStyle(v) { this._c = hex32(v); }, fillRect(x, y, w, h) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { set(i, j, this._c); lit(i, j, this._c); } } };
+    for (let y = sy - 2; y < sy + 13; y++) for (let x = sx - 14; x < sx + 28; x++) set(x, y, hex32('#22282f'));
+    const STAR = ['....#....', '.#..#..#.', '..#.#.#..', '...###...', '#########', '...###...', '..#.#.#..', '.#..#..#.', '....#....'];
+    STAR.forEach((row, j) => { for (let i = 0; i < 9; i++) if (row[i] === '#') { set(sx - 12 + i, sy + 1 + j, hex32('#f0c75a')); lit(sx - 12 + i, sy + 1 + j, hex32('#ffd86a')); } });
+    GW.font.draw(ops, 'GROZNY', sx, sy, '#f0c75a');
+    GW.font.draw(ops, 'MALL', sx + 4, sy + 6, '#f0c75a');
+  };
+  SC.mall.ground = function (L, p) {
+    const { W, H, gy } = L, b = L.b;
+    const wy = L.waterY;
+    for (let y = gy; y < H; y++) {
+      const r = y - gy;
+      for (let x = 0; x < W; x++) {
+        let c;
+        if (r < 19) {
+          c = hex32('#cbc8c1');
+          if (r % 6 === 5) c = hex32('#b6b2aa');
+          else if ((x + ((r / 6) | 0) % 2 * 7) % 14 === 0) c = hex32('#bdb9b1');
+          if (x >= b.bx0 && x < b.bx1 && r < 2) c = r === 0 ? hex32('#9e9a92') : hex32('#b1ada5');
+          if (x >= b.ax0 - 10 && x < b.ax1 + 10 && r < 5) c = r % 2 ? hex32('#aaa59c') : hex32('#e4e0d6');
+        } else if (r === 19) c = hex32('#7d848b');
+        else if (r === 20) c = (x % 6 === 0) ? hex32('#5a6067') : hex32('#9aa1a8');
+        else if (y < wy) {
+          const rr = r - 21;
+          c = rr === 0 ? hex32('#d8d2c4') : hex32('#b5ae9f');
+          if (rr > 0 && (rr % 3 === 0 || (x + ((rr / 3) | 0) % 2 * 6) % 12 === 0)) c = hex32('#a39c8e');
+          if (rr === 6) c = hex32('#4c5a5c');
+        } else {
+          const d = (y - wy) / (H - wy);
+          const base = lerpHex('#2f6a73', '#245560', d);
+          c = rgba32(base[0], base[1], base[2]);
+          if (y - wy < 2) c = hex32('#1e4a52');
+          else if (hash2(x >> 2, y) < 0.06) c = hex32('#4a8d95');
+        }
+        p.set(x, y, c);
+      }
+    }
   };
 })();

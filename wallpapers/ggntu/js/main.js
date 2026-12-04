@@ -121,6 +121,7 @@ var GW = window.GW || (window.GW = {});
     world.drawStatic(ctx);
     world.drawBack(ctx);
     world.drawGround(ctx);
+    world.drawWater(ctx, t, false, 0.32);
     if (Wx) Wx.drawGround(ctx, t);
     world.drawBuilding(ctx, t);
     if (Wx) Wx.drawCaps(ctx, t);
@@ -156,6 +157,7 @@ var GW = window.GW || (window.GW = {});
       l.globalCompositeOperation = 'source-over';
       ctx.drawImage(lightTmp.c, 0, 0);
     }
+    if (la > 0.01) world.drawWater(ctx, t, true, la * 0.45);
     GW.actors.drawEmissive(ctx, tod.dark, t);
     if (GW.services) GW.services.drawE(ctx, t);
     fx.draw(ctx, true);
@@ -265,7 +267,7 @@ var GW = window.GW || (window.GW = {});
       case 'fps': cfg.fps = (val | 0) === 1 ? 30 : 60; break;
       case 'crew': if (GW.chars) { GW.chars.enabled = !!val; if (!val) GW.actors.students = GW.actors.students.filter(s => !s.ch); } break;
       case 'location': {
-        const ids = ['ggntu', 'city', 'shaiba'];
+        const ids = ['ggntu', 'city', 'shaiba', 'mall'];
         cfg.sceneCycle = (val | 0) === ids.length;
         const id = ids[val | 0];
         if (id && id !== cfg.scene && GW.scenes[id]) GW.setScene(id);

@@ -107,7 +107,8 @@ var GW = window.GW || (window.GW = {});
         R(0, yb - 5, 17, 3, '#f2f4f6'); R(4, yb - 8, 9, 3, '#f2f4f6'); R(5, yb - 7, 3, 2, '#1b2a33'); R(9, yb - 7, 3, 2, '#1b2a33');
         R(0, yb - 4, 17, 1, '#2f5c9a'); R(0, yb - 2, 17, 1, '#8a8a86');
       }
-      for (const wx of [3, v.w - 5]) { R(wx - 1, yb - 2, 3, 3, '#141414'); R(wx, yb - 1, 1, 1, '#9a9a9a'); }
+      if (GW.actors.water) { R(-1, yb - 2, v.w + 2, 3, '#f2f2ee'); R(-1, yb - 1, v.w + 2, 1, '#2f5c9a'); R(1, yb + 1, v.w - 2, 1, '#c9ccce'); }
+      else for (const wx of [3, v.w - 5]) { R(wx - 1, yb - 2, 3, 3, '#141414'); R(wx, yb - 1, 1, 1, '#9a9a9a'); }
       void X;
     }
   };

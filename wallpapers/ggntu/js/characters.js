@@ -38,6 +38,13 @@ var GW = window.GW || (window.GW = {});
       panic: { 0: '.A....A', 1: '.T.HHHT', 2: '.T.HSST' },
       phone: { 2: '...HSSQ', 3: '...EEEA' },
     },
+    female: {
+      stand: ['.......', '...CCC.', '..CCSS.', '..CCSS.', '..CDDD.', '...DDD.', '...DDD.', '...KKK.', '...KKK.', '...KKK.', '...F.F.'],
+      walkA: { 5: '...DDDA', 9: '..KKKK.', 10: '..F..F.' },
+      walkB: { 9: '...KKK.', 10: '...FF..' },
+      panic: { 0: '..A...A', 1: '..DCCCD', 2: '..DCSSD' },
+      phone: { 2: '..CCSSQ', 3: '..CCSSA' },
+    },
     fwide: {
       stand: ['.......', '...CCC.', '..CCSS.', '..CCSS.', '.CDDDD.', '..DDDDA', '..DDDD.', '..DDDD.', '..PPPP.', '..PPPP.', '..P..P.', '..F..F.'],
       walkA: { 9: '.PP..P.', 10: '.P....P', 11: '.F....F' },
@@ -94,7 +101,20 @@ var GW = window.GW || (window.GW = {});
       c: { C: '#1d2a4a', S: '#e3b58c', D: '#2e5fb8', P: '#2e5fb8', F: '#f2f2f2', Q: '#0d0d10' },
     },
   };
-  for (const k in CREW) { CREW[k].key = k; CREW[k].c.A = CREW[k].c.S; }
+  // нефоры с набережной у Грозный Молла (not real people: archetypes)
+  const NEFORS = C.NEFORS = {
+    emo: { name: 'ЭМО', color: '#ff7ac8', tpl: 'male', rows: { 1: '..HHHH.', 2: '..HHHS.' }, c: { H: '#0b0b10', S: '#efd5c0', T: '#17171c', B: '#e0478f', P: '#101014', F: '#f0f0f0', Q: '#0d0d10' } },
+    gotka: { name: 'ГОТКА', color: '#c9a6ff', tpl: 'female', female: true, item: 'cross', c: { C: '#0d0d12', S: '#f0dccd', D: '#121216', K: '#0d0d12', F: '#2a2a2e', Q: '#0d0d10' } },
+    punk: { name: 'ПАНК', color: '#ff6a5a', tpl: 'male', noFlee: true, rows: { 0: '....R..', 1: '...SRS.' }, c: { R: '#e0302a', H: '#e0302a', S: '#e3b58c', T: '#2a2a2e', B: '#c9ced2', P: '#4f6a8a', F: '#111111', Q: '#0d0d10' } },
+    metal: { name: 'МЕТАЛЛИСТ', color: '#b8c0cc', tpl: 'male', noFlee: true, headbang: true, rows: { 1: '..HHHH.', 2: '..HHSS.', 3: '..HSSS.', 4: '..HTTT.', 5: '..HTTT.' }, c: { H: '#0b0b0e', S: '#dcae86', T: '#141416', B: '#141416', P: '#141416', F: '#2a2a2e', Q: '#0d0d10' } },
+    skater: { name: 'СКЕЙТЕР', color: '#9be36a', tpl: 'male', skate: true, item: 'board', rows: { 1: '..KKKK.' }, c: { K: '#c0392b', H: '#2a1d14', S: '#d6a47c', T: '#3c6e47', B: '#3c6e47', P: '#7a6a55', F: '#f2f2f2', Q: '#0d0d10' } },
+    animeshnica: { name: 'АНИМЕШНИЦА', color: '#ffb3e0', tpl: 'female', female: true, item: 'plush', rows: { 0: '..C.C..' }, c: { C: '#f3b6cf', S: '#f0d0b4', D: '#a9c7f0', K: '#2a2f4a', F: '#f2f2f2', Q: '#0d0d10' } },
+    rapper: { name: 'РЭПЕР', color: '#f5a742', tpl: 'tall', item: 'chain', c: { H: '#120d0a', S: '#c99067', E: '#120d0a', T: '#ececec', P: '#1c1c20', F: '#f2f2f2', Q: '#0d0d10' } },
+    altushka: { name: 'АЛЬТУШКА', color: '#8fe0ff', tpl: 'female', female: true, c: { C: '#121216', S: '#f2dcca', D: '#1a1a1f', K: '#7a2a4a', F: '#121216', Q: '#0d0d10' } },
+  };
+  for (const k in NEFORS) { NEFORS[k].group = 'nefor'; NEFORS[k].freq = 1; }
+  const ALL = Object.assign({}, CREW, NEFORS);
+  for (const k in ALL) { ALL[k].key = k; ALL[k].c.A = ALL[k].c.S; }
 
   // own lines (from the game) and lines about others: [speaker, text, needs-this-one-present]
   const LINES = {
@@ -139,6 +159,16 @@ var GW = window.GW || (window.GW = {});
       pound: ['ПЛЮХНУЛАСЬ!', 'ЭТО НЕ ЗЕМЛЕТРЯС. ЭТО Я СЕЛА', 'ВСЕ ЛЕЖАТ? ИЗВИНИТЕ', 'ОЙ. Я ПРИСЕЛА'],
     },
   };
+  Object.assign(LINES, {
+    emo: { idle: ['ЭТО НЕ ФАЗА, МАМ', 'МЕНЯ НИКТО НЕ ПОНИМАЕТ', 'ДОЖДЬ - МОЯ ПОГОДА', 'ЧЁРНЫЙ - МОЙ ЦВЕТ', 'ЧЁЛКА НА ГЛАЗ - ЭТО СТИЛЬ'], blast: ['КАК И МОЯ ДУША', 'ВСЁ ТЛЕН'] },
+    gotka: { idle: ['СОЛНЦЕ СЛИШКОМ ЯРКОЕ', 'Я ЖДУ НОЧЬ', 'ЛЮБЛЮ ТУМАН', 'СУНЖА СЕГОДНЯ МРАЧНАЯ'], blast: ['КРАСИВО ГОРИТ', 'ТЛЕН И ПЕПЕЛ'] },
+    punk: { idle: ['ПАНКИ ХОЙ!', 'АНАРХИЯ!', 'ИРОКЕЗ НЕ ТРОГАТЬ', 'ДАЙ ГИТАРУ, ЩАС СЫГРАЮ'], blast: ['ВОТ ЭТО ПАНК!', 'ЕЩЁ! ЕЩЁ!'], react: ['ВОТ ЭТО ПАНК!', 'ХОЙ!', 'ЕЩЁ ДАВАЙ!'] },
+    metal: { idle: ['МЕТАЛ НАВСЕГДА', 'ГРОМЧЕ!', 'СЛЫШАЛ НОВЫЙ АЛЬБОМ?', 'ВОЛОСЫ НЕ СТРИГУ'], blast: ['ЭТО ЖЕ ТЯЖЁЛЫЙ МЕТАЛЛ!', 'СОЛО НА ГИТАРЕ!'], react: ['ЭТО ЖЕ ТЯЖЁЛЫЙ МЕТАЛЛ!', 'ГРОМЧЕ!', 'ХЕДБЭНГ!'] },
+    skater: { idle: ['КИКФЛИП ВИДЕЛ?', 'НАБЕРЕЖНАЯ - ЛУЧШИЙ СПОТ', 'ОЛЛИ!', 'ДОСКА НОВАЯ'], blast: ['ЖЁСТКО', 'ВАЛИМ!'] },
+    animeshnica: { idle: ['НЯ!', 'ЭТО ПРЯМ КАК В АНИМЕ', 'СЕМПАЙ, ЗАМЕТЬ МЕНЯ', 'КАВАЙ!'], blast: ['ЭТО ЖЕ ГРОБНИЦА ЗЛА?!', 'ЗА ВАРУДО?!'] },
+    rapper: { idle: ['ЙОУ, ЭТО ФРИСТАЙЛ', 'НА БИТЕ', 'ПЕРВЫЙ АЛЬБОМ ЗАВТРА', 'ЦЕПЬ НАСТОЯЩАЯ'], blast: ['ВОТ ЭТО ДРОП!', 'БИТ ВЗОРВАЛСЯ'] },
+    altushka: { idle: ['Я НЕ КАК ВСЕ', 'ТЫ ВООБЩЕ ЗНАЕШЬ ЭТУ ГРУППУ?', 'НОВЫЙ ЦВЕТ ВОЛОС', 'ЭСТЕТИКА НАБЕРЕЖНОЙ'], blast: ['ЭСТЕТИКА', 'ЗАПИШУ В СТОРИС'] },
+  });
   const CROSS = [
     ['islam', 'АМИН ВИТАМИН', 'amin'], ['chimaev', 'ВИТАМИН, ПОМОГАЙ', 'amin'], ['zurab', 'ГОЛОС АМИНА ВСЁ РЕШИТ', 'amin'],
     ['islam', 'АМИНА ПРИШЛА. МОЖНО ВЫДОХНУТЬ', 'amina'], ['bekhan', 'НАШ ТАНК В СИНЕМ КОСТЮМЕ', 'amina'],
@@ -148,6 +178,10 @@ var GW = window.GW || (window.GW = {});
     ['bekhan', 'АДАМ ВСЕГДА НА СВЯЗИ', 'adam'], ['chimaev', 'АДАМ, КЛЕШ РОЯЛ ИЛИ ДЕВУШКИ?', 'adam'],
     ['chimaev', 'ЕСТЬ ЖЕЛАНИЕ КУПИТЬ ШАМПУНЬ ДРУГУ?', 'islam'], ['amin', 'ЭТО БЫЛО 1 ДУШ НАЗАД', 'islam'], ['zurab', 'ЕЩЕ И ШАМПУНЬ', 'islam'],
     ['amin', 'АМИН ПО КАЙФУ ТЕЛЕФОН НЕ БЕРЁТ', null], ['chimaev', 'ТИШЕ... ЗУРАБ... УСПОКОЙСЯ...', 'zurab'],
+    ['emo', 'ГОТКА, ТЫ МЕНЯ ПОНИМАЕШЬ', 'gotka'], ['gotka', 'ЭМО - ЭТО ФАЗА, А ГОТ - НАВСЕГДА', 'emo'],
+    ['punk', 'МЕТАЛЛИСТ, ДАВАЙ ГРУППУ СОБЕРЁМ', 'metal'], ['metal', 'ТОЛЬКО ЕСЛИ БЕЗ ПОПСЫ', 'punk'],
+    ['rapper', 'СКЕЙТЕР, СНИМИ МНЕ КЛИП', 'skater'], ['skater', 'ПОСЛЕ КИКФЛИПА', 'rapper'],
+    ['animeshnica', 'АЛЬТУШКА, ГО НА КОСПЛЕЙ', 'altushka'], ['altushka', 'ТОЛЬКО ЕСЛИ НИКТО НЕ УЗНАЕТ', 'animeshnica'],
   ];
 
   let bubbles = [], items = [], spawnT = 4, chatT = 6;
@@ -173,13 +207,13 @@ var GW = window.GW || (window.GW = {});
   };
 
   function spawnChar(key, at) {
-    const def = CREW[key];
+    const def = ALL[key];
     const A = GW.actors, L = GW.world.L;
     const s = A.baseStudent();
     s.ch = def; s.female = !!def.female;
     s.sheet = A.buildSheet(frames(def.tpl, def.rows), def.c);
     s.umb = def.key === 'islam' ? null : s.umb;
-    s.sp = def.fast ? rnd(24, 30) : def.chad ? rnd(15, 18) : rnd(16, 22);
+    s.sp = def.fast ? rnd(24, 30) : def.skate ? rnd(34, 42) : def.chad ? rnd(15, 18) : rnd(16, 22);
     const fromLeft = Math.random() < 0.5;
     s.dir = fromLeft ? 1 : -1;
     s.x = at !== undefined ? at : (fromLeft ? -6 : L.playW + 6);
@@ -196,6 +230,20 @@ var GW = window.GW || (window.GW = {});
   }
   C.spawn = spawnChar;
 
+  // a few нефоры hang out together by the railing
+  function spawnGroup(keys, x) {
+    const L = GW.world.L;
+    const ly = rnd(L.laneBot - 4, L.laneBot);
+    keys.forEach((k, i) => {
+      const s = spawnChar(k, x + (i - (keys.length - 1) / 2) * 8);
+      s.ly = ly + rnd(-1, 1); s.y = s.ly;
+      s.state = 'idle'; s.idleLeft = rnd(50, 110); s.goal = 'pass'; s.hang = true;
+      s.dir = i < keys.length / 2 ? 1 : -1;
+    });
+  }
+  C.spawnGroup = spawnGroup;
+  function neforScene() { const sc = GW.world.scene; return !!(sc && sc.props && sc.props.nefors); }
+
   C.init = function () {
     bubbles = []; items = [];
     if (!C.enabled) return;
@@ -204,6 +252,12 @@ var GW = window.GW || (window.GW = {});
     isl.goal = isl.goal === 'enter' ? 'pass' : isl.goal;
     const others = Object.keys(CREW).filter(k => k !== 'islam');
     for (let i = 0; i < 2; i++) spawnChar(others.splice((Math.random() * others.length) | 0, 1)[0], rnd(20, L.playW - 20));
+    if (neforScene()) {
+      spawnGroup(['emo', 'gotka', 'altushka'], rnd(L.playW * 0.12, L.playW * 0.3));
+      spawnGroup(['punk', 'metal', 'rapper'], rnd(L.playW * 0.62, L.playW * 0.82));
+      spawnChar('skater', rnd(20, L.playW - 20));
+      spawnChar('animeshnica', rnd(20, L.playW - 20));
+    }
     spawnT = rnd(10, 20); chatT = rnd(2, 5);
     setTimeout(() => { if (isl && canTalk(isl)) C.sayText(isl, 'ИСЛАМ #1 RANKED CHAD НА МЕСТЕ'); }, 1500);
   };
@@ -213,7 +267,7 @@ var GW = window.GW || (window.GW = {});
     if (s.reactCd > 0) return;
     s.reactCd = 6;
     s.dir = s.x < fromX ? 1 : -1;
-    if (Math.random() < 0.7) C.say(s, 'react');
+    if (Math.random() < 0.7) C.say(s, LINES[s.ch.key] && LINES[s.ch.key].react ? 'react' : 'blast');
   };
   C.nearBlast = function (s, x, y, power) {
     const k = s.ch.key;
@@ -233,6 +287,16 @@ var GW = window.GW || (window.GW = {});
     } else if (it === 'journal') {
       ctx.fillStyle = '#1d1d22'; ctx.fillRect(d > 0 ? x + 3 : x - 4, y - 8, 2, 3);
       ctx.fillStyle = '#e0302a'; ctx.fillRect(d > 0 ? x + 3 : x - 3, y - 7, 1, 1);
+    } else if (it === 'board') {
+      const yb = y + (s.hop || 0) + 1;
+      ctx.fillStyle = '#7a4a26'; ctx.fillRect(x - 3, yb, 7, 1);
+      ctx.fillStyle = '#d8d8d8'; ctx.fillRect(x - 2, yb + 1, 1, 1); ctx.fillRect(x + 2, yb + 1, 1, 1);
+    } else if (it === 'plush') {
+      ctx.fillStyle = '#f7a8c8'; ctx.fillRect(x + d * 3, y - 7, 2, 2); ctx.fillRect(x + d * 3, y - 8, 1, 1);
+    } else if (it === 'chain') {
+      ctx.fillStyle = '#f0c75a'; ctx.fillRect(x + d, y - 9 + (s.hop || 0), 1, 1); ctx.fillRect(x, y - 8 + (s.hop || 0), 1, 1);
+    } else if (it === 'cross') {
+      ctx.fillStyle = '#d8dde3'; ctx.fillRect(x + d, y - 7, 1, 2); ctx.fillRect(x + d - 1, y - 6, 3, 1);
     } else if (it === 'cards') {
       const cx = x + d * 3;
       ctx.fillStyle = '#e3c46a'; ctx.fillRect(cx, y - 8, 1, 1);
@@ -253,8 +317,12 @@ var GW = window.GW || (window.GW = {});
     spawnT -= dt;
     if (spawnT <= 0) {
       spawnT = rnd(14, 30);
-      const n = Object.keys(here).length;
-      if (n < 4) {
+      const n = Object.keys(here).filter(k => CREW[k]).length;
+      if (neforScene() && Math.random() < 0.5) {
+        const free = Object.keys(NEFORS).filter(k => !here[k]);
+        if (free.length >= 2 && Math.random() < 0.5) spawnGroup(free.sort(() => Math.random() - 0.5).slice(0, 2), rnd(30, L.playW - 30));
+        else if (free.length) spawnChar(pick(free));
+      } else if (n < 4) {
         const free = Object.keys(CREW).filter(k => !here[k]);
         let sum = 0; for (const k of free) sum += CREW[k].freq;
         let r = Math.random() * sum;
@@ -313,6 +381,12 @@ var GW = window.GW || (window.GW = {});
         }
       }
       if (def.phoneLover && s.state === 'walk' && Math.random() < dt * 0.08) { s.state = 'phone'; s.phoneLeft = rnd(3, 6); }
+      s.hop = 0;
+      if (def.headbang && s.state === 'idle') s.hop = ((GW.realT * 7) | 0) % 2;
+      if (def.skate) {
+        if (s.ollie > 0) { s.ollie -= dt; s.hop = -Math.round(Math.sin((1 - s.ollie / 0.45) * Math.PI) * 4); }
+        else if ((s.state === 'walk' || s.state === 'flee') && Math.random() < dt * 0.25) s.ollie = 0.45;
+      }
     }
     // flying shampoo bottles
     for (let i = items.length - 1; i >= 0; i--) {
@@ -364,7 +438,7 @@ var GW = window.GW || (window.GW = {});
         F.draw(ctx, name, g.x, y, '#ffd23f', '#3a1f0a');
       } else {
         ctx.globalAlpha = 0.9;
-        F.draw(ctx, name, g.x, g.y, '#eef1f5', '#1a2030');
+        F.draw(ctx, name, g.x, g.y, g.s.ch.color || '#eef1f5', '#1a2030');
         ctx.globalAlpha = 1;
       }
     }

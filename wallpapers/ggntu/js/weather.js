@@ -86,8 +86,10 @@ var GW = window.GW || (window.GW = {});
     const p = U.painter(L.W, L.H);
     const gy = L.gy;
     const white = U.hex32('#f1f5f8'), blue = U.hex32('#d9e4ee'), slush = U.hex32('#a9b1b8'), slushD = U.hex32('#8c939a');
+    const water = L.waterY !== undefined;
     for (let y = gy; y < L.H; y++) for (let x = 0; x < L.W; x++) {
       const r = y - gy;
+      if (water && r > 19) continue;
       let c;
       if (r >= 28 && r < 47) {
         // road: two dark wheel tracks per lane, slush between
