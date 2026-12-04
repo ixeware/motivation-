@@ -27,10 +27,13 @@ var GW = window.GW || (window.GW = {});
     for (let i = 0; i <= n; i++) ctx.fillRect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), 1, 1);
   }
   function beep(x, f, d, g) { tn({ type: 'square', f0: f, dur: d || 0.05, gain: g || 0.04, pan: pan(x) }); }
-  function supported(x, y) { return W().solidAt(x, y + 1) || W().heapAt(x, y + 1); }
-  // things above the ground line drop until something is under them; returns true while falling
+  // Falling things only collide with the main (front) building: the city behind is far away.
+  const FS = (x, y) => (W().frontSolidAt ? W().frontSolidAt(x, y) : W().solidAt(x, y));
+  function supported(x, y) { return FS(x, y + 1) || W().heapAt(x, y + 1); }
+  // things above the ground line drop until something is under them; returns true while falling.
+  // At rest, anything solid (any layer) under or at the spot holds them.
   function settle(e, dt) {
-    if (e.y >= lay().gy || supported(e.x, e.y)) { e.vy = 0; return false; }
+    if (e.y >= lay().gy || supported(e.x, e.y) || (!e.vy && (W().solidAt(e.x, e.y) || W().solidAt(e.x, e.y + 1)))) { e.vy = 0; return false; }
     e.vy = Math.min((e.vy || 0) + U.G * dt, 420);
     let dy = e.vy * dt;
     while (dy > 0) {
@@ -41,10 +44,34 @@ var GW = window.GW || (window.GW = {});
   }
   function roofY(x) {
     const l = lay();
-    for (let y = 0; y < l.gy; y++) if (W().solidAt(x, y) || W().heapAt(x, y)) return y;
+    for (let y = 0; y < l.gy; y++) if (FS(x, y) || W().heapAt(x, y)) return y;
     return l.gy;
   }
-  function hard(x, y) { return y > -2 && (W().solidAt(x, y) || W().heapAt(x, y)); }
+  function hard(x, y) { return y > -2 && (FS(x, y) || W().heapAt(x, y)); }
+  // a falling bomb (like U.shell, but it falls past the city behind and can land out on the plaza)
+  function bomb(x, y, vx, vy, floor, r, w, o) {
+    return add({
+      k: 'bomb', w, x, y, vx, vy, floor, r, o: o || {}, update(dt) {
+        const e = this, gy = lay().gy;
+        e.vy += 300 * dt;
+        const nx = e.x + e.vx * dt, ny = e.y + e.vy * dt;
+        const n = Math.max(1, Math.ceil(Math.abs(ny - e.y)));
+        for (let i = 1; i <= n; i++) {
+          const px = lerp(e.x, nx, i / n), py = lerp(e.y, ny, i / n);
+          if (py >= e.floor) { FX().explode(px, e.floor, e.r, e.o); return false; }
+          if (py > -2 && (FS(px, py) || (py < gy && W().heapAt(px, py)))) { FX().explode(px, py, e.r, e.o); return false; }
+        }
+        e.x = nx; e.y = ny;
+        return e.x > -40 && e.x < lay().W + 40;
+      },
+      draw(ctx) {
+        if (this.y < -6) return;
+        const x = Math.round(this.x), y = Math.round(this.y);
+        ctx.fillStyle = '#2b2d31'; ctx.fillRect(x - 1, y - 3, 2, 4);
+        ctx.fillStyle = '#585c63'; ctx.fillRect(x - 1, y - 5, 2, 1); ctx.fillRect(x - 2, y - 6, 4, 1);
+      },
+    });
+  }
   function boomSound(x, size) { GW.sfx.boom(x, size); }
 
   // explosions anywhere notify barrels and mines (chain reactions)
@@ -120,11 +147,10 @@ var GW = window.GW || (window.GW = {});
   // tracer lines: full beam (sniper) or a short streak travelling to the target (guns)
   const TR = { list: [], ent: null };
   function tracer(x0, y0, x1, y1, life, col, seg, glow) {
+    if (!alive(TR.ent)) { TR.list.length = 0; TR.ent = null; }
     TR.list.push({ x0, y0, x1, y1, t: 0, life, col, seg: seg || 0, glow });
     if (TR.list.length > 60) TR.list.shift();
-    if (alive(TR.ent)) return;
-    TR.list.length = Math.min(TR.list.length, 1);
-    TR.list[0] = { x0, y0, x1, y1, t: 0, life, col, seg: seg || 0, glow };
+    if (TR.ent) return;
     TR.ent = add({
       k: 'tracers', w: 'fxA', update(dt) {
         for (let i = TR.list.length - 1; i >= 0; i--) { const q = TR.list[i]; q.t += dt; if (q.t >= q.life) TR.list.splice(i, 1); }
@@ -233,8 +259,8 @@ var GW = window.GW || (window.GW = {});
       if (W().solidAt(px, py)) {
         budget--;
         const k = s < 0 ? 0.55 : clamp(1 - s / 120, 0, 1);
-        if (s - last >= (Math.abs(s) < 5 ? 1 : 2)) {
-          const r = 0.55 + 0.75 * k;
+        if (s - last >= (Math.abs(s) < 4 ? 1 : 3)) {
+          const r = 0.5 + 0.6 * k;
           W().carve(px, py, r, { debris: Math.random() < 0.5 ? 1 : 0, speed: 80, scorch: 0.6, core: r, vx: dx * 70, vy: dy * 70 });
           last = s; holes++;
           if (Math.random() < 0.15) FX().spark(px, py, dx * rnd(60, 160), dy * rnd(60, 160) - 20, rnd(0.1, 0.25));
@@ -643,7 +669,7 @@ var GW = window.GW || (window.GW = {});
   }
 
   // jackhammer: hold, rattles and digs a shaft downward
-  const JH = { ax: 0, ay: 0, depth: 0, acc: 0, on: false, ent: null, scare: 0 };
+  const JH = { ax: 0, ay: 0, depth: 0, acc: 0, on: false, ent: null, scare: 0, bit: false };
   function jhEnt() {
     if (alive(JH.ent)) return;
     JH.ent = add({
@@ -666,7 +692,7 @@ var GW = window.GW || (window.GW = {});
   function jhTick(x, y, dt) {
     jhEnt();
     const l = lay();
-    if (Math.abs(x - JH.ax) > 4 || Math.abs(y - JH.ay) > 5) { JH.ax = x; JH.ay = y; JH.depth = 0; }
+    if (Math.abs(x - JH.ax) > 4 || Math.abs(y - JH.ay) > 5) { JH.ax = x; JH.ay = y; JH.depth = 0; JH.bit = false; }
     JH.acc += dt;
     while (JH.acc >= 0.045) {
       JH.acc -= 0.045;
@@ -674,7 +700,7 @@ var GW = window.GW || (window.GW = {});
       if (by >= l.H - 3) break;
       if (W().solidAt(bx, by + 1) || W().solidAt(bx, by + 2)) {
         W().carve(bx, by + 1.5, 1.7, { debris: 3, speed: 55, scorch: 0.5, core: 1.5, vy: -40 });
-        JH.depth = Math.min(JH.depth + 0.45, 90);
+        JH.depth = Math.min(JH.depth + 0.45, 90); JH.bit = true;
         if (Math.random() < 0.7) FX().smoke(bx + rnd(-2, 2), by, 'dust', rnd(1.4, 2.4), rnd(-24, 24), rnd(-26, -6), rnd(0.5, 1.1));
         if (Math.random() < 0.3) FX().spark(bx, by + 1, rnd(-60, 60), rnd(-80, -10), rnd(0.06, 0.18));
         if (Math.random() < 0.35) W().scorchPixel(bx + rnd(-3, 3), by + rnd(0, 3), 0.82);
@@ -686,8 +712,9 @@ var GW = window.GW || (window.GW = {});
       } else if (W().heapAt(bx, by + 1)) {
         W().carveHeap(bx, by + 1, 2);
         FX().smoke(bx, by, 'dust', 2, rnd(-20, 20), rnd(-20, -6), rnd(0.5, 1));
-        JH.depth += 0.6;
-      } else JH.depth += 1.6;
+        JH.depth += 0.6; JH.bit = true;
+      } else if (JH.bit || JH.depth < 3) JH.depth += JH.bit ? 1.6 : 0.3;
+      else if (Math.random() < 0.2) FX().spark(bx, by, rnd(-30, 30), rnd(-40, 0), rnd(0.05, 0.12));
       nz({ type: 'lowpass', f0: 1500, f1: 300, dur: 0.035, gain: 0.2, pan: pan(x) });
       tn({ type: 'square', f0: 75, dur: 0.025, gain: 0.05, pan: pan(x) });
     }
@@ -717,7 +744,7 @@ var GW = window.GW || (window.GW = {});
         if (e.snd <= 0) { e.snd = e.ph === 'hold' ? 0.17 : 0.12; tn({ type: 'sawtooth', f0: v ? 52 : 44, f1: 40, dur: 0.09, gain: 0.07, pan: pan(e.x) }); }
         if (e.ph === 'back') { e.beepT -= dt; if (e.beepT <= 0) { e.beepT = 0.55; beep(e.x, 1050, 0.18, 0.035); } }
         e.smk -= dt;
-        if (e.smk <= 0) { e.smk = v ? 0.12 : 0.25; FX().smoke(e.x - 12, e.fy - 19, 'dark', rnd(1.5, 2.5), rnd(-4, 4), rnd(-22, -12), rnd(1.2, 2.2)); }
+        if (e.smk <= 0) { e.smk = v ? 0.12 : 0.25; FX().smoke(e.x - 11, e.fy - 18, 'dark', rnd(1.5, 2.5), rnd(-4, 4), rnd(-22, -12), rnd(1.2, 2.2)); }
         if (v && Math.random() < 0.6) FX().smoke(e.x - rnd(4, 24), e.fy, 'dust', rnd(1.5, 2.5), -v * 0.3 + rnd(-6, 6), rnd(-10, -3), rnd(0.6, 1.2));
         if (e.ph === 'in') {
           const bx = e.x + 2;
@@ -729,13 +756,16 @@ var GW = window.GW || (window.GW = {});
             FX().shake = Math.max(FX().shake, 0.8);
           }
           // shove the rubble pile forward
-          let moved = 0;
-          for (let cx = Math.floor(bx - 3); cx <= Math.floor(bx + 1); cx++) {
-            if (cx < 0 || cx >= L2.W) continue;
-            const h = L2.gy - W().heapTop[cx];
-            if (h <= 0) continue;
-            W().carveHeap(cx + 0.5, L2.gy - h / 2 - 0.5, h / 2 + 1);
-            for (let i = 0; i < h && moved < 60; i++, moved++) W().heapAdd(bx + 3 + rnd(0, 3), pick(RUBBLE));
+          const ht = W().heapTop, hx0 = Math.max(0, Math.floor(bx - 14)), hx1 = Math.min(L2.W - 1, Math.floor(bx + 14));
+          let maxH = 0, moved = 0;
+          for (let cx = Math.max(0, Math.floor(bx - 3)); cx <= Math.min(L2.W - 1, Math.floor(bx + 1)); cx++) maxH = Math.max(maxH, L2.gy - ht[cx]);
+          if (maxH > 0) {
+            let before = 0, after = 0;
+            for (let cx = hx0; cx <= hx1; cx++) before += L2.gy - ht[cx];
+            W().carveHeap(bx - 1, L2.gy - maxH / 2, Math.min(12, Math.max(2.5, maxH / 2 + 1)));
+            for (let cx = hx0; cx <= hx1; cx++) after += L2.gy - ht[cx];
+            moved = Math.min(90, before - after);
+            for (let i = 0; i < moved; i++) W().heapAdd(bx + 4 + rnd(0, 3), pick(RUBBLE));
           }
           if (moved && Math.random() < 0.3) FX().smoke(bx + 4, L2.gy - 3, 'dust', rnd(2, 3), rnd(10, 30), rnd(-10, -3), rnd(0.8, 1.4));
           e.knock -= dt;
@@ -755,7 +785,7 @@ var GW = window.GW || (window.GW = {});
         for (let i = ph; i < 20; i += 3) { ctx.fillRect(X + 1 + i, fy - 4, 1, 1); ctx.fillRect(X + 20 - i, fy, 1, 1); }
         for (const wx of [3, 8, 13, 18]) { rect(ctx, X + wx, fy - 2, 2, 2, '#6d737c'); rect(ctx, X + wx, fy - 2, 1, 1, '#9aa0a8'); }
         // body
-        const by = fy - 5 - vib;
+        const by = fy - 4 - vib;
         rect(ctx, X + 1, by - 5, 20, 5, '#e2a91c');
         rect(ctx, X + 1, by - 5, 20, 1, '#f5c842');
         rect(ctx, X + 1, by - 1, 20, 1, '#a87a10');
@@ -778,7 +808,7 @@ var GW = window.GW || (window.GW = {});
       },
       drawE(ctx, t) {
         const e = this;
-        if ((t * 4 | 0) % 2) { const X = Math.round(e.x) - 27; rect(ctx, X + 6, e.fy - 5 - 17, 2, 1, '#ff9a1c'); }
+        if ((t * 4 | 0) % 2) { const X = Math.round(e.x) - 27; rect(ctx, X + 6, e.fy - 21, 2, 1, '#ff9a1c'); }
       },
     });
   }
@@ -812,17 +842,19 @@ var GW = window.GW || (window.GW = {});
       },
       draw(ctx) {
         const x = this.x, y = this.y;
+        rect(ctx, x - 3, y - 3, 7, 5, '#24262a');
         rect(ctx, x - 2, y - 2, 5, 3, '#d8cfa6');
         rect(ctx, x - 2, y - 2, 5, 1, '#ebe4c4');
         rect(ctx, x - 2, y, 5, 1, '#a89e78');
         rect(ctx, x, y - 2, 1, 3, '#2c2e33');
-        rect(ctx, x + 3, y - 3, 1, 2, '#c8322a'); rect(ctx, x - 3, y - 3, 1, 1, '#2f86c8');
+        rect(ctx, x + 1, y - 4, 1, 1, '#c8322a'); rect(ctx, x + 2, y - 5, 1, 1, '#c8322a'); rect(ctx, x - 1, y - 4, 1, 1, '#2f86c8'); rect(ctx, x - 2, y - 5, 1, 1, '#2f86c8');
       },
       drawE(ctx, t) {
         const e = this;
         const fast = e.det !== undefined || e.t > 42;
         const on = fast ? (t * 16 | 0) % 2 : ((t + e.ph) % 1) < 0.18;
-        if (on) { rect(ctx, e.x, e.y - 3, 1, 1, '#ff2a1a'); ctx.globalAlpha = 0.35; rect(ctx, e.x - 1, e.y - 3, 3, 1, '#ff5a3a'); ctx.globalAlpha = 1; }
+        if (on) { rect(ctx, e.x + 2, e.y - 2, 1, 1, '#ff2a1a'); ctx.globalAlpha = 0.35; rect(ctx, e.x + 1, e.y - 3, 3, 3, '#ff5a3a'); ctx.globalAlpha = 1; }
+        else rect(ctx, e.x + 2, e.y - 2, 1, 1, '#5a1410');
       },
     });
     C4.push(c);
@@ -840,6 +872,8 @@ var GW = window.GW || (window.GW = {});
     const l = lay();
     if (U.count('landmine') >= 10) { beep(x, 240, 0.14, 0.05); return; }
     let my = y < l.gy + 3 ? rnd(l.laneTop + 1, l.laneBot - 1) : y;
+    if (Math.abs(my - l.carLaneFar) < 5) my = l.carLaneFar;
+    else if (Math.abs(my - l.carLaneNear) < 5) my = l.carLaneNear;
     my = Math.round(clamp(my, l.gy + 3, l.H - 3));
     const mx = Math.round(clamp(x, 3, l.playW - 3));
     W().scorchFloor(mx, my, 2.2);
@@ -1030,7 +1064,7 @@ var GW = window.GW || (window.GW = {});
       else if (W().solidAt(px, y)) py = y + rnd(-1.5, 1.5);
       else {
         py = l.gy - 1;
-        for (let yy = Math.max(0, Math.floor(y)); yy < l.gy; yy++) if (W().solidAt(px, yy) || W().heapAt(px, yy)) { py = yy; break; }
+        for (let yy = Math.max(0, Math.floor(y)); yy < l.gy; yy++) if (FS(px, yy) || W().heapAt(px, yy)) { py = yy; break; }
       }
       pts.push({ x: px, y: py, d: Math.abs(i), lit: false, dropY: -rnd(8, 40) });
     }
@@ -1199,14 +1233,31 @@ var GW = window.GW || (window.GW = {});
     }
   }
   function fwBurst(x, y, col) {
-    const n = 64;
     const two = Math.random() < 0.5 ? pick(FW_COLS) : col;
-    for (let i = 0; i < n; i++) {
-      const a = i / n * PI2 + rnd(-0.04, 0.04), s = rnd(58, 74);
-      FX().spark(x, y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.9, 1.4), i % 2 ? col[0] : two[1]);
-    }
-    for (let i = 0; i < 22; i++) { const a = rnd(0, PI2), s = rnd(10, 40); FX().spark(x, y, Math.cos(a) * s, Math.sin(a) * s, rnd(0.6, 1.1), two[0]); }
-    for (let i = 0; i < 12; i++) { const a = rnd(0, PI2), d = rnd(8, 26); FX().glow(x + Math.cos(a) * d, y + Math.sin(a) * d, i % 2 ? col[1] : '#ffffff', rnd(0.6, 1.3)); }
+    const stars = [], n = 60, sp = rnd(56, 70);
+    for (let i = 0; i < n; i++) { const a = i / n * PI2 + rnd(-0.05, 0.05), s = sp * rnd(0.93, 1.05); stars.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, c: i % 2 ? col : two }); }
+    for (let i = 0; i < 20; i++) { const a = rnd(0, PI2), s = rnd(12, 36); stars.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, c: two }); }
+    add({
+      k: 'fwburst', w: 'fxA', stars, t: 0, life: rnd(1.5, 1.9), glit: Math.random() < 0.5, update(dt) {
+        this.t += dt;
+        const drag = Math.exp(-dt * 2.3);
+        for (const s of this.stars) { s.vx *= drag; s.vy = s.vy * drag + 30 * dt; s.x += s.vx * dt; s.y += s.vy * dt; }
+        return this.t < this.life;
+      },
+      drawE(ctx) {
+        const k = this.t / this.life;
+        for (const s of this.stars) {
+          if (this.glit && k > 0.5 && Math.random() < 0.45) continue;
+          const a = 1 - k * k;
+          ctx.globalAlpha = a * 0.55; ctx.fillStyle = s.c[0];
+          if (k < 0.7) { ctx.fillRect(Math.round(s.x - s.vx * 0.05), Math.round(s.y - s.vy * 0.05), 1, 1); ctx.fillRect(Math.round(s.x - s.vx * 0.1), Math.round(s.y - s.vy * 0.1), 1, 1); }
+          ctx.globalAlpha = a; ctx.fillStyle = k < 0.12 ? '#ffffff' : s.c[k < 0.55 ? 1 : 0];
+          ctx.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
+        }
+        ctx.globalAlpha = 1;
+      },
+    });
+    for (let i = 0; i < 10; i++) { const a = rnd(0, PI2), d = rnd(4, 12); FX().glow(x + Math.cos(a) * d, y + Math.sin(a) * d, i % 2 ? col[1] : '#ffffff', rnd(0.4, 0.8)); }
     FX().light(x, y, 85, col[2], 0.8, 0.8);
     nz({ type: 'lowpass', f0: 1500, f1: 90, dur: 0.55, gain: 0.28, pan: pan(x) });
     tn({ type: 'sine', f0: 90, f1: 40, dur: 0.3, gain: 0.2, pan: pan(x) });
@@ -1228,34 +1279,34 @@ var GW = window.GW || (window.GW = {});
     const stopX = clamp(x - 70, 26, l.playW - 60);
     nz({ type: 'lowpass', f0: 200, f1: 120, dur: 1.2, gain: 0.3, a: 0.3 });
     add({
-      k: 'tank', w: 'tank', x: -36, fy: l.carLaneNear, ph: 'in', stopX, tx: x, ty: y, ang: 0, shots: 0, t: 0, v: 0, tread: 0, recoil: 0, snd: 0, smk: 0, loop: 'rumble', push: 0,
+      k: 'tank', w: 'tank', x: -26, fy: l.carLaneNear, ph: 'in', stopX, tx: x, ty: y, ang: 0, shots: 0, t: 0, v: 0, tread: 0, recoil: 0, snd: 0, smk: 0, loop: 'rumble', push: 0,
       update(dt) {
         const e = this, L2 = lay();
         e.recoil = Math.max(0, e.recoil - dt * 8);
-        const pvx = e.x - 2, pvy = e.fy - 10;
+        const pvx = e.x - 1, pvy = e.fy - 12;
         if (e.ph === 'in') {
-          e.v = Math.min(44, e.v + 60 * dt);
-          if (e.x > e.stopX - 18) e.v = Math.max(8, Math.min(e.v, (e.stopX - e.x) * 2.5));
+          e.v = Math.min(82, e.v + 120 * dt);
+          if (e.x > e.stopX - 26) e.v = Math.max(10, Math.min(e.v, (e.stopX - e.x) * 3.2));
           if (e.x >= e.stopX - 0.5) { e.x = e.stopX; e.v = 0; e.ph = 'aim'; e.t = 0; nz({ type: 'bandpass', f0: 2600, q: 4, dur: 0.25, gain: 0.04, pan: pan(e.x) }); }
         } else if (e.ph === 'aim') {
           const a1 = clamp(Math.atan2(e.ty - pvy, e.tx - pvx), -Math.PI + 0.05, 0.35);
           const d = a1 - e.ang;
-          e.ang += clamp(d, -1.4 * dt, 1.4 * dt);
+          e.ang += clamp(d, -2.4 * dt, 2.4 * dt);
           if (Math.random() < 0.3) tn({ type: 'square', f0: 70, dur: 0.03, gain: 0.02, pan: pan(e.x) });
           if (Math.abs(d) < 0.02) { e.ph = 'fire'; e.t = 0.25; }
         } else if (e.ph === 'fire') {
           e.t -= dt;
           if (e.t <= 0) {
             tankShot(e);
-            e.shots++; e.t = 0.8;
-            if (e.shots >= 3) { e.ph = 'wait'; e.t = 0.9; }
+            e.shots++; e.t = 0.65;
+            if (e.shots >= 3) { e.ph = 'wait'; e.t = 0.7; }
           }
         } else if (e.ph === 'wait') {
           e.t -= dt;
           if (e.t <= 0) e.ph = 'out';
         } else {
-          e.v = Math.min(52, e.v + 40 * dt);
-          e.ang += clamp(-e.ang, -1.2 * dt, 1.2 * dt);
+          e.v = Math.min(70, e.v + 60 * dt);
+          e.ang += clamp(-e.ang, -1.6 * dt, 1.6 * dt);
         }
         e.x += e.v * dt; e.tread += e.v * dt;
         // engine, exhaust, dust
@@ -1315,7 +1366,7 @@ var GW = window.GW || (window.GW = {});
         ctx.fillStyle = '#2a2c30';
         for (let i = 0; i < 7; i++) ctx.fillRect(x - 7 - (i > 4 ? 1 : 0), ty - 5 - i, 1, 1);
         // barrel
-        const c = Math.cos(e.ang), s = Math.sin(e.ang), px = x - 2, py = hy - 10 + 2;
+        const c = Math.cos(e.ang), s = Math.sin(e.ang), px = x - 1, py = hy - 7;
         const bl = 15 - Math.min(3, e.recoil * 1.5);
         for (let k = 3; k <= bl; k++) {
           rect(ctx, px + c * k, py + s * k, 1, 1, '#3e4826');
@@ -1327,7 +1378,7 @@ var GW = window.GW || (window.GW = {});
   }
   function tankShot(e) {
     const c = Math.cos(e.ang), s = Math.sin(e.ang);
-    const mx = e.x - 2 + c * 17, my = e.fy - 8 + s * 17;
+    const mx = e.x - 1 + c * 17, my = e.fy - 12 + s * 17;
     e.recoil = 2.5;
     const tx = e.tx + rnd(-5, 5), ty = e.ty + rnd(-4, 4);
     projectile({ w: 'tank', x: mx, y: my, tx, ty, v: 620, kind: 'shell', onHit: (hx, hy) => FX().explode(hx, hy, 13, { shake: 6 }) });
@@ -1573,18 +1624,27 @@ var GW = window.GW || (window.GW = {});
           if (Math.hypot(e.vx, e.vy) > 5) e.ang = Math.atan2(e.vy, e.vx);
           return true;
         },
-        draw(ctx) {
+        draw(ctx, t) {
           const e = this;
           if (e.t < 0) return;
-          const left = Math.cos(e.ang) < 0;
-          drawRot(ctx, spr('drone'), e.x, e.y, left ? e.ang - Math.PI : e.ang, left);
+          const tilt = e.ph === 'dive' ? clamp(e.vx / 160, -1.1, 1.1) : clamp(e.vx / 220, -0.45, 0.45);
+          e.tilt = tilt;
+          drawRot(ctx, spr('drone'), e.x, e.y, tilt, false);
+          // spinning props over the arm tips
+          const c = Math.cos(tilt), s = Math.sin(tilt), f = (t * 50 + e.i) | 0;
+          ctx.globalAlpha = 0.75;
+          for (const sx of [-3.5, 3.5]) {
+            const px = e.x + c * sx + s * 3, py = e.y + s * sx - c * 3;
+            ctx.fillStyle = f % 2 ? '#e2e5ea' : '#8d929a';
+            ctx.fillRect(Math.round(px) - (f % 2 ? 2 : 1), Math.round(py), f % 2 ? 4 : 2, 1);
+          }
+          ctx.globalAlpha = 1;
         },
         drawE(ctx, t) {
           const e = this;
           if (e.t < 0) return;
-          if ((t * 4 + e.i * 0.3) % 1 < 0.3) rect(ctx, e.x + Math.cos(e.ang) * 4, e.y + Math.sin(e.ang) * 4, 1, 1, '#ff3a2a');
-          const c = Math.cos(e.ang), s = Math.sin(e.ang);
-          ctx.globalAlpha = 0.5; rect(ctx, e.x - c * 5, e.y - s * 5 - ((t * 40 | 0) % 2), 1, 2, '#e8e8e8'); ctx.globalAlpha = 1;
+          const s = Math.sin(e.tilt || 0), c = Math.cos(e.tilt || 0);
+          if ((t * (e.ph === 'dive' ? 12 : 4) + e.i * 0.3) % 1 < 0.35) rect(ctx, e.x - s * 1, e.y + c * 1, 1, 1, '#ff3a2a');
         },
       });
     }
@@ -1603,7 +1663,7 @@ var GW = window.GW || (window.GW = {});
         e.x += e.v * dt;
         const drift = e.v * 0.45 * 0.75;
         while (e.next <= e.x1 && e.x + 2 >= e.next - drift) {
-          U.shell(e.x + 2, e.y + 7, e.v * 0.45, 30, U.floorFor(L2.gy - 1), 6.5, 'carpet');
+          bomb(e.x + 2, e.y + 7, e.v * 0.45, 30, U.floorFor(L2.gy - 1), 6.5, 'carpet', { debris: 60 });
           if (e.n % 4 === 0) GW.sfx.whistle(e.next, 0.7);
           e.next += e.spacing; e.n++;
         }
@@ -1636,7 +1696,7 @@ var GW = window.GW || (window.GW = {});
             const floor = e.y >= L2.gy ? clamp(e.y + rnd(-25, 25), L2.gy + 2, L2.H - 3) : U.floorFor(e.y);
             tn({ type: 'sine', f0: 60, f1: 40, dur: 0.25, gain: 0.08 });
             GW.sfx.whistle(sx, 0.7);
-            U.shell(sx + 28, -70, -40, 240, floor, 9, 'barrage');
+            bomb(sx + 28, -70, -40, 240, floor, 9, 'barrage', { shake: 3.2 });
           }
           if (Math.random() < dt * 0.6) nz({ type: 'lowpass', f0: 180, f1: 60, dur: 0.8, gain: 0.12, pan: rnd(-0.8, 0.8) });
         }
@@ -1663,11 +1723,11 @@ var GW = window.GW || (window.GW = {});
       '..kkk.......',
     ], { k: '#1f2125', g: '#4a4e55', l: '#b4bbc4', e: '#7d848d', s: '#e6eaee' }),
     drone: () => rowsSprite([
-      '.......kk',
-      '.kkkkkkek',
-      'keeeeeeek',
-      '.kkgggkk.',
-    ], { k: '#2b2d31', e: '#c8bb94', g: '#8f8466' }),
+      'kk.....kk',
+      '.kkkkkkk.',
+      '...kgk...',
+      '...krk...',
+    ], { k: '#2b2d31', g: '#5b606a', r: '#c8322a' }),
     heli: () => rowsSprite([
       '.............gg.............',
       '...........kkkkkk...........',
@@ -1710,7 +1770,7 @@ var GW = window.GW || (window.GW = {});
 
   R({
     id: 'revolver', cat: 'gun', ru: 'РЕВОЛЬВЕР', en: 'REVOLVER', cd: 0.55, fire: revolverFire,
-    icon: ['............', '..kk........', '.kggk.......', '.kgkkkkkkkkk', 'kglllllllllk', 'kgesesekkkk.', 'kgeseseg....', 'kkkkkkkk....', '.kbbk.k.....', '.kbnkk......', 'kbnnk.......', 'kkkk........'],
+    icon: ['............', '............', '..k.........', '.kgkkkkkkkkk', '.kglllllllsk', 'kgsesekkkkk.', 'kgseseg.....', 'kkkkkkkk....', '.kbbk.k.....', '.kbnkk......', 'kbnnk.......', 'kkkk........'],
   });
   R({
     id: 'sniper', cat: 'gun', ru: 'СНАЙПЕРКА', en: 'SNIPER RIFLE', cd: 1.1, fire: sniperFire,
@@ -1740,7 +1800,7 @@ var GW = window.GW || (window.GW = {});
     id: 'nailgun', cat: 'gun', ru: 'ГВОЗДОМЁТ', en: 'NAIL GUN',
     start() { NG.acc = 0.08; },
     tick(x, y, dt) { NG.acc += dt; while (NG.acc >= 0.08) { NG.acc -= 0.08; nailShot(x, y); } },
-    icon: ['............', '.kkkkkkkk...', 'kyyyyyyyykk.', 'kyykkkkkyygk', 'kyk....kkgk.', 'kyk......l.l', 'kgk.....l.l.', 'kgk......l..', 'kgggk.......', 'kkkkk.......'],
+    icon: ['.kkkkkkk....', 'kyyyyyyykkk.', 'kyyyyyyyyggk', 'kykkkyyyykk.', 'kyk.kkkkk...', 'kyk.........', 'kkk..e......', '.....elllll.', '.....e......', '..e.........', '..elllll....', '..e.........'],
   });
   R({
     id: 'flare', cat: 'gun', ru: 'РАКЕТНИЦА', en: 'FLARE GUN', cd: 0.9, max: 4, fire: flareFire,
@@ -1763,11 +1823,11 @@ var GW = window.GW || (window.GW = {});
   });
   R({
     id: 'sledge', cat: 'melee', ru: 'КУВАЛДА', en: 'SLEDGEHAMMER', cd: 0.5, fire: sledgeFire,
-    icon: ['.....kkkk...', '....kllgk...', '...kllggk.k.', '..kgggggkkk.', '..kgggggk...', '...kgggk....', '....kkkbk...', '......bk....', '.....bk.....', '....bk......', '...nk.......', '..nk........'],
+    icon: ['..kkkkkkkk..', '..kllllllgk.', '..kgggggggk.', '..kgggggggk.', '..kkkkkkkk..', '.....kbk....', '.....kbk....', '....kbk.....', '....kbk.....', '...kbk......', '...knk......', '...kk.......'],
   });
   R({
     id: 'jackhammer', cat: 'melee', ru: 'ОТБОЙНЫЙ МОЛОТОК', en: 'JACKHAMMER',
-    start(x, y) { JH.ax = x; JH.ay = y; JH.depth = 0; JH.acc = 0; JH.on = true; jhEnt(); },
+    start(x, y) { JH.ax = x; JH.ay = y; JH.depth = 0; JH.acc = 0; JH.on = true; JH.bit = false; jhEnt(); },
     tick: jhTick,
     stop() { JH.on = false; },
     icon: ['kkkkkkkkkkk.', 'kk..kyk..kk.', '...kyyyk....', '...kyoyk....', '...kyyyk....', '...kyyyk....', '....kgk.....', '.....l......', '.....l......', '.....l......', '..m..e..m...', '.m.m.m.m.m..'],
@@ -1828,8 +1888,7 @@ var GW = window.GW || (window.GW = {});
   });
   R({
     id: 'drones', cat: 'heavy', ru: 'ДРОНЫ-КАМИКАДЗЕ', en: 'KAMIKAZE DRONES', cd: 3, fire: dronesFire,
-    icon: ['............', '......kk....', '.kkkkkkek...', 'keeeeeeek...', '.kkgggkk....', '............', '.......kk...', '..kkkkkkekr.', '.keeeeeeek..', '..kkgggkk...', '............'],
-    iconPal: { e: '#c8bb94', g: '#8f8466' },
+    icon: ['.ll......ll.', 'lkkl....lkkl', 'lkkl....lkkl', '.llk....kll.', '....k..k....', '.....rr.....', '.....rr.....', '....k..k....', '.llk....kll.', 'lkkl....lkkl', 'lkkl....lkkl', '.ll......ll.'],
   });
   R({
     id: 'carpet', cat: 'heavy', ru: 'КОВРОВАЯ БОМБЁЖКА', en: 'CARPET BOMBING', cd: 6, max: 1, fire: carpetFire,

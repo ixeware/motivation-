@@ -335,7 +335,7 @@ var GW = window.GW || (window.GW = {});
   world.heapAt = function (x, y) {
     x |= 0; y |= 0;
     if (x < 0 || x >= L.W) return false;
-    return y >= world.heapTop[x];
+    return y >= world.heapTop[x] && y < L.gy;
   };
   world.anySolidNear = function (x, y, r) {
     for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (world.solidAt(x + i, y + j)) return true;
