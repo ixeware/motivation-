@@ -84,10 +84,14 @@ var GW = window.GW || (window.GW = {});
     }
     return null;
   }
-  const laneMin = T => L.gy + (T.yMin || 4);
+  // the tank keeps to the road, unless a river takes its place (then the embankment will do)
+  function laneMin(T) {
+    const m = L.gy + (T.yMin || 4);
+    return L.waterY !== undefined && L.waterY !== null ? Math.min(m, Math.max(L.gy + 4, L.waterY - 4)) : m;
+  }
   function laneMax(T) {
     let m = L.H - 3;
-    if (L.waterY !== undefined) m = Math.min(m, L.waterY - 2);
+    if (L.waterY !== undefined && L.waterY !== null) m = Math.min(m, L.waterY - 2);
     return Math.max(laneMin(T) + 1, m);
   }
   const clampLane = (T, y) => clamp(y, laneMin(T), laneMax(T));
@@ -589,9 +593,36 @@ var GW = window.GW || (window.GW = {});
     if (!Wp.hasField || !Wp.hasField()) return;
     const r = Wp.attract(u, dt, 0.8 / u.T.mass);
     if (r === 'eaten') { vanish(u); return; }
-    if (u.st === 'rag' || u.air) return;
-    if (r === 'pulled' && (u.vy < -45 || Math.abs(u.vx) > 110)) ragdoll(u, u.vx, Math.min(u.vy, -40));
+    if (u.st === 'rag' || u.air) {
+      // a black hole's own pull is tuned for light people; give units a real tug toward the core
+      if (r === 'pulled') for (const e of Wp.ents) {
+        if (e.k !== 'hole' || !(e.str > 0)) continue;
+        const dx = e.x - u.x, dy = e.y - u.y, d = Math.hypot(dx, dy) + 0.01;
+        if (d > e.range) continue;
+        const k = e.str / Math.sqrt(u.T.mass), a = 330 * k;
+        u.vy -= G * 0.7 * k * dt;
+        u.vx += dx / d * a * dt; u.vy += dy / d * a * dt;
+      }
+      return;
+    }
+    if (r === 'pulled' && (u.vy < -45 || Math.abs(u.vx) > 110 || fieldGrabs(u))) ragdoll(u, u.vx, Math.min(u.vy, -60));
     else u.vy = 0;
+  }
+  // the same "close enough to be lifted" rules the fields use for people and cars (heavy units count as cars)
+  function fieldGrabs(u) {
+    const T = u.T;
+    const pr = T.heavy ? { x: u.x, y: u.y, spr: { w: T.hw * 2, h: T.h }, state: 'drive' } : { x: u.x, y: u.y, state: 'walk' };
+    for (const e of Wp.ents) {
+      if (!(e.k === 'hole' || e.k === 'tornado' || e.field)) continue;
+      let near = false;
+      try {
+        if (e.grab) near = e.grab(pr);
+        else if (e.k === 'hole') near = Math.hypot(e.x - u.x, e.y - (u.y - 5)) < e.range * 0.7 * (e.str || 0) / Math.sqrt(T.mass);
+        else if (e.k === 'tornado') near = Math.abs(u.x - e.x) < Wp.util.twW(0) + 8 && Math.abs(u.y - e.base) < 14 && e.t > 0.8 && e.t < e.life - 1;
+      } catch (err) { near = false; }
+      if (near) return true;
+    }
+    return false;
   }
 
   // ---------- people and cars ----------
@@ -790,7 +821,14 @@ var GW = window.GW || (window.GW = {});
     u.face = x >= u.x ? 1 : -1;
     noise({ type: 'bandpass', f0: 900, f1: 300, q: 1.2, dur: 0.18, gain: 0.07, pan: pan(u.x) });
     const above = y < L.gy - 2 && y < u.y - 16;
-    if (!above) { u.dash = { t: 0.3, dir: u.face }; u.tx = null; return; }
+    if (!above) {
+      // a charge: longer toward a far target, steering to its depth (a car on the road, someone on the lawn)
+      const onLane = !u.surf && !u.air;
+      const ty = onLane && y >= L.gy ? clampLane(u.T, y) : null;
+      u.dash = { t: clamp(Math.abs(x - u.x) / 210 + 0.1, 0.3, 0.75), dir: u.face, ty };
+      u.tx = null;
+      return;
+    }
     // leap head first at a wall or at something in the air
     const hx = u.x + u.face * 7, hy = u.y - 7;
     const dy = Math.max(8, hy - y);
@@ -816,6 +854,10 @@ var GW = window.GW || (window.GW = {});
     if (u.st !== 'ok') { u.dash = null; return; }
     d.t -= dt;
     u.vx = 210 * d.dir;
+    if (d.ty !== null && d.ty !== undefined && !u.surf && !u.air) {
+      const dy = d.ty - u.y, st = 160 * dt;
+      u.y += Math.abs(dy) < st ? dy : Math.sign(dy) * st; u.ly = u.y;
+    }
     const hx = u.x + d.dir * 7, hy = u.y - 6;
     if (u.surf && (sup(hx + d.dir, hy) || sup(hx + d.dir, hy - 2))) { dent(u, hx + d.dir, hy, d.dir); u.dash = null; return; }
     const AA = A();
@@ -1551,8 +1593,9 @@ var GW = window.GW || (window.GW = {});
       else if (!now.atk && kAtk.on) { kAtk.on = false; attackRelease(u, ax, ay, kAtk.t); }
       if (edge('sp')) doSpecial(u, ax, ay);
       if (edge('door')) {
-        if (typeof GW.enterDoor === 'function') { try { GW.enterDoor(u.x, u.y, u); } catch (e) { console.error('enterDoor', e); } }
-        else say(u, '?', '?', 0.8);
+        let ok = false;
+        if (typeof GW.enterDoor === 'function') { try { ok = GW.enterDoor(u.x, u.y, u); } catch (e) { console.error('enterDoor', e); } }
+        if (!ok) say(u, '?', '?', 0.8);
       }
     } else kAtk.on = false;
     prevK = now;
@@ -1568,7 +1611,33 @@ var GW = window.GW || (window.GW = {});
       if (UN.active) { GW.input.capture = true; captured = true; }
       else if (captured) { GW.input.capture = false; captured = false; }
     }
+    if (UN.arrive) arrive(dt);
     if (UN.list.length) scare(dt);
+  }
+  // after a scene change: the unit that took a door walks out of the new scene's door
+  // (indoors everyone does, since there is no sky to drop from); the rest drop in
+  function arrive(dt) {
+    const A0 = UN.arrive;
+    A0.t += dt;
+    const ds = GW.doors;
+    if (!(ds && ds.length) && A0.t < 0.4) return;
+    UN.arrive = null;
+    const d = ds && ds.length ? ds[0] : null;
+    const sc = GW.world.scene, indoor = !!(sc && GW.scenes && GW.scenes[sc.id] && GW.scenes[sc.id].indoor);
+    if (A0.trav && GW.doorTraveler === A0.trav) GW.doorTraveler = null;
+    if (!d) return;
+    let k = 0;
+    for (const u of UN.list) {
+      if (u.dead || !(u === A0.trav || indoor)) continue;
+      const T = u.T, cx = (d.x0 + d.x1) / 2 + (k ? (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 14 : 0);
+      k++;
+      u.st = 'ok'; u.air = false; u.surf = false; u.dropLane = false; u.vx = 0; u.vy = 0; u.ang = 0; u.tx = null;
+      u.x = clamp(cx, 8 + T.hw, L.playW - 8 - T.hw);
+      u.y = u.ly = clampLane(T, L.laneTop + 3);
+      if (u.spawn) { u.spawn = false; u.aimX = u.x + u.face * 60; u.aimY = u.y - 4; }
+      u.selT = 0.6;
+      dust(u.x, u.y, T.hw, 4);
+    }
   }
   const oUpdate = Wp.update;
   Wp.update = function (dt) {
@@ -1582,6 +1651,8 @@ var GW = window.GW || (window.GW = {});
     try {
       L = GW.world.L;
       P.mode = null; P.u = null;
+      const trav = GW.doorTraveler;
+      UN.arrive = UN.list.length ? { t: 0, trav: UN.list.includes(trav) ? trav : null } : null;
       for (const u of UN.list) {
         if (u.dead) continue;
         u.tongue = null; u.licked = false; u.anchored = false; u.dash = null; u.butt = null; u.bar = 0; u.big = null; u.nitro = 0;
@@ -1608,7 +1679,7 @@ var GW = window.GW || (window.GW = {});
     if (UN.armed === w.unitType || !UN.list.some(u => u.type === w.unitType && !u.dead)) lines = [en ? 'CLICK: PLACE ' + w.en : 'КЛИК: ПОСТАВИТЬ - ' + w.ru];
     else if (UN.hintT > 0 && UN.active) {
       const T = UN.active.T;
-      lines = [T.hint[en ? 1 : 0], en ? 'CLICK THE UNIT: ' + T.sp[1] + '   KEYS: WASD F G Q' : 'КЛИК ПО ЮНИТУ: ' + T.sp[0] + '   КЛАВИШИ: WASD F G Q'];
+      lines = [T.hint[en ? 1 : 0], en ? 'CLICK THE UNIT: ' + T.sp[1] + '   KEYS: WASD F G E Q' : 'КЛИК ПО ЮНИТУ: ' + T.sp[0] + '   КЛАВИШИ: WASD F G E Q'];
     } else return;
     const a = UN.hintT > 0 ? Math.min(1, UN.hintT * 2) : 1;
     ctx.globalAlpha = a;

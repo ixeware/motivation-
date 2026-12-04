@@ -290,6 +290,11 @@ var GW = window.GW || (window.GW = {});
       }
       case 'season': cfg.season = val | 0; if (GW.weather) GW.weather.setSeasonMode(cfg.season); break;
       case 'weather': cfg.weather = val | 0; if (GW.weather) GW.weather.setWeatherMode(cfg.weather); break;
+      case 'events': {
+        const iv = [[40, 120], [90, 240], [240, 600]][val | 0];
+        if (GW.events) { GW.events.enabled = !!iv; if (iv) { GW.events.interval = iv; GW.events.timer = Math.min(GW.events.timer, iv[1]); } }
+        break;
+      }
       case 'rebuildNow': GW.world.startRebuild(); break;
     }
   };

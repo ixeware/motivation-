@@ -902,7 +902,11 @@ var GW = window.GW || (window.GW = {});
       e.path = zipPath(x0, y0, w, h); e.zx = x0 + w / 2; e.zy = y0 + h / 2;
     } else {
       e.fy = clamp(y, L.gy + 3, L.H - 4);
-      e.x2 = clamp(x + (x > L.playW / 2 ? -1 : 1) * rnd(70, 130), 16, L.playW - 16);
+      // open the zipper right under whoever was clicked (cars: where they will be when it opens)
+      const s0 = nearestStudent(x, y, 18, standing), c0 = nearestCar(x, y, 22, c => c.state === 'drive' && !c.boat);
+      if (s0 && (!c0 || Math.abs(s0.x - x) <= Math.abs(c0.x - x))) { e.x = s0.x; e.fy = clamp(s0.y, L.gy + 3, L.H - 4); }
+      else if (c0) { e.x = clamp(c0.x + c0.dir * (c0.cur || 0) * 0.35, 12, L.playW - 12); e.fy = clamp(c0.y, L.gy + 3, L.H - 4); }
+      e.x2 = clamp(e.x + (e.x > L.playW / 2 ? -1 : 1) * rnd(70, 130), 16, L.playW - 16);
     }
     guard(e, () => sfRelease(e));
     noise({ type: 'highpass', f0: 3000, f1: 5000, dur: 0.7, gain: 0.05, pan: pan(x) });
@@ -911,7 +915,7 @@ var GW = window.GW || (window.GW = {});
     const L = LL();
     for (const o of e.taken) {
       if (o.spr) { if (o.state === 'carried') { o.x = e.x2; o.y = laneY(o); o.fade = undefined; o.state = 'fly'; o.vx = rnd(-30, 30); o.vy = -rnd(160, 220); o.va = rnd(-4, 4); o.t = 0; } }
-      else if (o.state === 'inhole') { o.x = e.x2 + rnd(-4, 4); o.y = clamp(e.fy, L.laneTop, L.laneBot); o.ly = o.y; o.alpha = 1; AC().launch(o, rnd(-50, 50), -rnd(170, 230), rnd(-10, 10)); }
+      else if (o.state === 'inhole') { o.x = e.x2 + rnd(-4, 4); o.y = clamp(e.fy, L.laneTop, L.laneBot); o.ly = o.y; o.alpha = 1; o.state = 'walk'; AC().launch(o, rnd(-50, 50), -rnd(170, 230), rnd(-10, 10)); }
     }
     e.taken.length = 0;
   }
@@ -933,14 +937,19 @@ var GW = window.GW || (window.GW = {});
       return e.t < 4.2;
     }
     // floor: a zipper opens a hole, people drop in and pop out of a second zipper further away
-    if (e.t > 0.5 && e.t < 1.6) {
+    if (e.t > 0.3 && e.t < 1.6) {
+      // the open zipper slurps in whoever stands at its edge
       for (const s of AC().students) {
-        if (!standing(s) || Math.abs(s.x - e.x) > 9 || Math.abs(s.y - e.fy) > 6 || e.taken.length > 8) continue;
+        if (!standing(s) || e.taken.length > 8) continue;
+        const dx = e.x - s.x;
+        if (Math.abs(dx) > 16 || Math.abs(s.y - e.fy) > 9) continue;
+        if (Math.abs(dx) > 3) { s.x += Math.sign(dx) * Math.min(Math.abs(dx), 70 * dt); continue; }
         s.state = 'inhole'; e.taken.push(s);
+        FX().smoke(s.x, e.fy, 'dust', 1.5);
         if (ok('sfDrop', 120)) tone({ type: 'sine', f0: 700, f1: 200, dur: 0.25, gain: 0.08, pan: pan(s.x) });
       }
       for (const c of AC().cars) {
-        if (c.state !== 'drive' || c.boat || Math.abs(c.x - e.x) > 10 || Math.abs(c.y - e.fy) > 6 || e.taken.length > 8) continue;
+        if (c.state !== 'drive' || c.boat || Math.abs(c.x - e.x) > 12 || Math.abs(c.y - e.fy) > 7 || e.taken.length > 8) continue;
         c.state = 'carried'; c.fade = 0; e.taken.push(c);
         tone({ type: 'sine', f0: 400, f1: 90, dur: 0.35, gain: 0.1, pan: pan(c.x) });
       }
@@ -1190,7 +1199,8 @@ var GW = window.GW || (window.GW = {});
   function d4c(x, y) {
     const L = LL();
     let tgt = nearestStudent(x, y, 26, s => !s.ch && standing(s));
-    let car = tgt ? null : nearestCar(x, y, 22, c => c.state === 'drive' && !c.boat);
+    let car = nearestCar(x, y, 22, c => c.state === 'drive' && !c.boat);
+    if (tgt && car) { if (Math.hypot(car.x - x, car.y - 4 - y) < Math.hypot(tgt.x - x, tgt.y - 5 - y)) tgt = null; else car = null; }
     if (!tgt && !car) tgt = nearestStudent(x, y, 70, s => !s.ch && standing(s));
     const e = add({ k: 'pcD4C', w: 'd4c', x, y, t: 0, tgt, car, clone: null, update: d4cUpdate, draw: d4cDraw, drawE: d4cDrawE });
     const side = x > L.playW / 2 ? -1 : 1;
@@ -1496,13 +1506,16 @@ var GW = window.GW || (window.GW = {});
   // ---------- harpoon gun: hooks a chunk of wall (or a car) and yanks it out ----------
   function harpoon(x, y) {
     const o = U.origin();
-    add({ k: 'pcHarp', w: 'harpoon', ox: o.x - 2, oy: o.y - 8, x: o.x - 2, y: o.y - 8, tx: x, ty: y, t: 0, phase: 0, clump: null, car: null, update: harpUpdate, draw: harpDraw });
+    // a car under the cursor is tracked: the hook leads it instead of landing where it was
+    const tcar = nearestCar(x, y, 16, c => c.state === 'drive' || c.state === 'wreck');
+    add({ k: 'pcHarp', w: 'harpoon', ox: o.x - 2, oy: o.y - 8, x: o.x - 2, y: o.y - 8, tx: x, ty: y, t: 0, phase: 0, clump: null, car: null, tcar, update: harpUpdate, draw: harpDraw });
     SFX().shot(x, true);
     noise({ type: 'lowpass', f0: 900, f1: 200, dur: 0.12, gain: 0.15, pan: pan(x) });
   }
   function harpHook(e) {
     const L = LL();
-    const car = nearestCar(e.tx, e.ty, 10, c => c.state === 'drive' || c.state === 'wreck');
+    const tc = e.tcar && (e.tcar.state === 'drive' || e.tcar.state === 'wreck') && AC().cars.indexOf(e.tcar) >= 0 ? e.tcar : null;
+    const car = tc || nearestCar(e.tx, e.ty, 10, c => c.state === 'drive' || c.state === 'wreck');
     e.phase = 1; e.t = 0;
     if (car) { e.car = car; e.kind = 'car'; car.cur = 0; car.frozen = 0.4; SFX().thud(car.x); return; }
     if (e.ty < L.gy && hard(e.tx, e.ty)) {
@@ -1518,6 +1531,7 @@ var GW = window.GW || (window.GW = {});
     const e = this, L = LL();
     e.t += dt;
     if (e.phase === 0) {
+      if (e.tcar && e.tcar.state === 'drive') { e.tx = e.tcar.x; e.ty = e.tcar.y - 4; }
       const dx = e.tx - e.x, dy = e.ty - e.y, d = Math.hypot(dx, dy), step = 560 * dt;
       if (d <= step) { e.x = e.tx; e.y = e.ty; harpHook(e); } else { e.x += dx / d * step; e.y += dy / d * step; }
       return true;
@@ -2134,25 +2148,29 @@ var GW = window.GW || (window.GW = {});
   // ---------- termites: a swarm that eats the facade ----------
   const SAWDUST = GU.hex32('#c8b08a');
   function termites(x, y) {
-    const e = add({ k: 'pcTerm', w: 'termites', x, y, t: 0, life: 11, bugs: [], sndT: 0, update: termUpdate, draw: termDraw });
-    for (let i = 0; i < 80; i++) e.bugs.push({ x: x + rnd(-5, 5), y: y + rnd(-5, 5), vy: 0, eat: rnd(0, 0.3), dir: rnd(0, TAU), fall: false, ground: false });
+    const w0 = W();
+    // the colony sticks to what was clicked: the facade, or a tower of the city behind it
+    const front = w0.frontSolidAt(x, y) || !w0.solidAt(x, y);
+    const e = add({ k: 'pcTerm', w: 'termites', x, y, t: 0, life: 11, front, bugs: [], sndT: 0, update: termUpdate, draw: termDraw });
+    for (let i = 0; i < 56; i++) e.bugs.push({ x: x + rnd(-5, 5), y: y + rnd(-5, 5), vy: 0, eat: rnd(0, 0.3), dir: rnd(0, TAU), fall: false, ground: false });
     noise({ type: 'highpass', f0: 3000, f1: 6000, dur: 0.4, gain: 0.04, pan: pan(x) });
   }
   function termUpdate(dt) {
     const e = this, L = LL(), w0 = W(), wdt = dt * ts();
+    const S = e.front ? (x, y) => w0.frontSolidAt(x, y) : (x, y) => w0.solidAt(x, y) && !w0.frontSolidAt(x, y);
     e.t += wdt;
     let ate = 0;
     for (const b of e.bugs) {
       if (b.gone) continue;
       if (b.ground) {
-        // on the ground: march to the nearest wall foot and climb it
-        const tx = clamp(b.x + Math.cos(b.dir) * 12 * wdt, 1, L.playW - 1);
-        b.x = tx; b.y += ((L.gy + 2) - b.y) * Math.min(1, wdt * 2);
-        if (Math.random() < wdt * 2) b.dir = Math.random() < 0.5 ? 0 : Math.PI;
-        if (w0.solidAt(b.x, L.gy - 1)) { b.ground = false; b.y = L.gy - 1; }
+        // on the ground: wander back toward the nest and climb the first wall
+        if (Math.random() < wdt * 2) b.dir = Math.random() < 0.65 ? (e.x > b.x ? 0 : Math.PI) : (Math.random() < 0.5 ? 0 : Math.PI);
+        b.x = clamp(b.x + Math.cos(b.dir) * 12 * wdt, 1, L.playW - 1);
+        b.y += ((L.gy + 2) - b.y) * Math.min(1, wdt * 2);
+        if (S(b.x, L.gy - 1)) { b.ground = false; b.y = L.gy - 1; }
         continue;
       }
-      const near = w0.solidAt(b.x, b.y) || w0.solidAt(b.x + 1, b.y) || w0.solidAt(b.x - 1, b.y) || w0.solidAt(b.x, b.y + 1) || w0.solidAt(b.x, b.y - 1);
+      const near = S(b.x, b.y) || S(b.x + 1, b.y) || S(b.x - 1, b.y) || S(b.x, b.y + 1) || S(b.x, b.y - 1);
       if (!near) {
         b.vy = Math.min(b.vy + G * wdt, 200); b.y += b.vy * wdt;
         if (b.y >= L.gy + 1) { b.y = L.gy + 2; b.vy = 0; b.ground = true; b.dir = Math.random() < 0.5 ? 0 : Math.PI; }
@@ -2160,19 +2178,21 @@ var GW = window.GW || (window.GW = {});
         continue;
       }
       b.vy = 0;
-      // crawl: prefer steps that land on (or next to) something to chew
+      // crawl: prefer steps that land on (or next to) something to chew; stay near the nest
       b.dir += rnd(-1, 1) * wdt * 7;
+      const hx = e.x - b.x, hy = e.y - b.y;
+      if (hx * hx + hy * hy > 44 * 44) b.dir = Math.atan2(hy, hx) + rnd(-0.6, 0.6);
       let moved = false;
       for (let k = 0; k < 4 && !moved; k++) {
         const a = b.dir + (k === 0 ? 0 : rnd(-2.2, 2.2));
         const nx = b.x + Math.cos(a) * 16 * wdt, ny = b.y + Math.sin(a) * 16 * wdt;
-        if (w0.solidAt(nx, ny) || w0.solidAt(nx + Math.cos(a), ny + Math.sin(a))) { b.x = clamp(nx, 1, L.W - 2); b.y = clamp(ny, 1, L.gy - 1); b.dir = a; moved = true; }
+        if (S(nx, ny) || S(nx + Math.cos(a), ny + Math.sin(a))) { b.x = clamp(nx, 1, L.W - 2); b.y = clamp(ny, 1, L.gy - 1); b.dir = a; moved = true; }
       }
       b.eat -= wdt;
       if (b.eat <= 0 && e.t < e.life - 1) {
-        b.eat = rnd(0.07, 0.18);
+        b.eat = rnd(0.14, 0.32);
         const ex = b.x + Math.cos(b.dir), ey = b.y + Math.sin(b.dir);
-        const c = w0.removePixel(ex, ey) || w0.removePixel(b.x, b.y);
+        const c = (S(ex, ey) && w0.removePixel(ex, ey)) || (S(b.x, b.y) && w0.removePixel(b.x, b.y));
         if (c) { ate++; if (Math.random() < 0.25) FX().debris(ex, ey, rnd(-8, 8), rnd(-6, 2), Math.random() < 0.5 ? SAWDUST : c, null); }
       }
     }
@@ -2252,8 +2272,17 @@ var GW = window.GW || (window.GW = {});
     // the rolling front
     const inten = clamp(Math.min(e.t / 2, (e.life - e.t) / 2), 0, 1);
     if (e.front > -40 && e.front < L.playW + 40) {
-      ctx.globalAlpha = 0.35 * inten; ctx.fillStyle = '#c9a66b';
-      for (let y = 0; y < L.H; y += 2) ctx.fillRect(Math.round(e.front - e.dir * (6 + Math.sin(y * 0.2 + e.t * 6) * 4)), y, 10, 2);
+      // a billowing wall: thick haze behind a lumpy, darker leading edge
+      for (let y = 0; y < L.H; y += 3) {
+        const wob = Math.sin(y * 0.13 + e.t * 3) * 6 + Math.sin(y * 0.31 - e.t * 5) * 3;
+        const edge = Math.round(e.front + e.dir * wob);
+        const thick = 0.45 + 0.55 * y / L.H;   // denser near the ground
+        const band = (w, col, a) => { ctx.globalAlpha = a * inten * thick; ctx.fillStyle = col; ctx.fillRect(e.dir > 0 ? edge - w : edge, y, w, 3); };
+        band(170, '#d8b880', 0.12);
+        band(70, '#d0ad74', 0.14);
+        band(28, '#c9a66b', 0.18);
+        band(8 + Math.round(Math.abs(wob)), '#b8945a', 0.24);
+      }
       ctx.globalAlpha = 1;
     }
   }
@@ -2450,6 +2479,16 @@ var GW = window.GW || (window.GW = {});
       o.vx *= 1 - Math.min(0.9, dt * 4); o.vy *= 1 - Math.min(0.9, dt * 4);
       return 1;
     }
+    if (o.grid && o.cols) {
+      // falling pieces of building are swallowed at the mouth, not dragged down the hose
+      // through the walls (a dragged chunk would grind through everything on the way)
+      const dx = ax - o.x, dy = ay - o.y, d = Math.hypot(dx, dy) + 0.01, rad = Math.max(o.w, o.h) / 2;
+      if (d > 30 + rad) return 0;
+      if (d < 8 + rad) { for (let i = 0; i < o.cols.length && this.store.length < 600; i += 3) this.store.push(o.cols[i]); for (let i = 0; i < 6; i++) FX().smoke(o.x + rnd(-rad, rad), o.y + rnd(-rad, rad), 'dust', 2); return 2; }
+      o.vx += dx / d * 420 * dt; o.vy += (dy / d * 420 - 380) * dt;
+      o.vx *= 1 - Math.min(0.9, dt * 3); o.vy *= 1 - Math.min(0.9, dt * 3);
+      return 1;
+    }
     // everything else rides the airflow from the cursor into the nozzle
     const nx = this.nx, ny = this.ny;
     const sx = nx - ax, sy = ny - ay, sl = Math.hypot(sx, sy) || 1;
@@ -2459,7 +2498,7 @@ var GW = window.GW || (window.GW = {});
     const reach = 14 + (1 - k) * 26;
     if (off > reach) return 0;
     const dn = Math.hypot(nx - o.x, ny - o.y) + 0.01;
-    if (dn < 8) { if (o.t === 0 && o.c !== undefined && this.store.length < 600) this.store.push(o.c); else if (o.can && o.cols && this.store.length < 600) for (let i = 0; i < o.cols.length && this.store.length < 600; i += 3) this.store.push(o.cols[i]); return 2; }
+    if (dn < 8) { if (o.c !== undefined && this.store.length < 600) this.store.push(o.c); return 2; }
     const pull = 900;
     o.vx += ((nx - o.x) / dn * pull + (cx - o.x) * 8) * dt;
     o.vy += ((ny - o.y) / dn * pull + (cy - o.y) * 8) * dt - 380 * dt;
