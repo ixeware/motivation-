@@ -117,6 +117,7 @@ var GW = window.GW || (window.GW = {});
     gcTower(L, pb, pl, b.bx0 + 90, 16, gy - 120, gy - 41, 'res', anchor);
   };
   SC.ggntu.front = function (L, pb, pl) {
+    if (GW.interiors) GW.interiors.region(L, { x0: L.b.bx0, x1: L.b.bx1 - 1, y0: L.b.top, base: L.gy, fh: 13, kind: 'uni', atrium: { x0: L.b.ax0 + 2, x1: L.b.ax1 - 3 } });
     const { W, H, gy } = L; const b = L.b;
     const P = pb.p, Lp = pl.p;
     const set = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) P[y * W + x] = c; };
@@ -343,6 +344,7 @@ var GW = window.GW || (window.GW = {});
     const W = hex32('#eef0f2'), WS = hex32('#d3d8de'), WD = hex32('#a9b1bc'), NV = hex32('#1f3a6a'), NL = hex32('#2d5291'), NH = hex32('#7091c6'), WIN = hex32('#25406f'), LED = hex32('#ffffff');
     const glassAt = (x, y) => (((x * 2 + y) % 29) < 2 ? NH : (((y / 3) | 0) % 2 ? NV : NL));
     const litW = (x, y, seed) => { if (hash2(seed, ((base - y) / 4) | 0) < 0.42) lit(x, y, litPick(seed, ((base - y) / 4) | 0)); };
+    if (GW.interiors) GW.interiors.region(L, { x0, x1: x0 + w - 1, y0: top, base, fh: 8, kind: kind === 'clock' ? 'office' : kind === 'dome' ? 'hotel' : 'flat', ground: false });
     const cx = x0 + (w >> 1);
     if (kind === 'clock') {
       const r = Math.max(4, Math.round(w * 0.2));
@@ -440,6 +442,7 @@ var GW = window.GW || (window.GW = {});
     const { set, lit } = painterOps(L, pb, pl);
     const wall = hex32(o.wall || '#e4dccb'), wallD = mix32(wall, 0.86), win = hex32(o.win || '#3f5f78'), rail = hex32(o.rail || '#b9b4aa'), roof = hex32(o.roof || '#6e6a66');
     const fh = o.fh || 7;
+    if (GW.interiors) GW.interiors.region(L, { x0, x1: x0 + w - 1, y0: top + 2, base, fh, kind: o.kind || 'flat' });
     for (let y = top; y <= base; y++) for (let x = x0; x < x0 + w; x++) {
       const i = x - x0, r = y - top;
       let c = (i === w - 1 || i === w - 2) ? wallD : wall;
@@ -481,6 +484,7 @@ var GW = window.GW || (window.GW = {});
       }
     }
     const pod = Math.max(6, Math.round(12 * s));
+    if (GW.interiors) GW.interiors.region(L, { x0: cx - a, x1: cx + a, y0: top, base, fh: s > 0.8 ? 7 : 5, kind: 'flat', lobby: s > 0.8 ? 2 : 1, studio: opts.studio ? { cx } : null });
     for (let y = top; y <= base; y++) {
       const h = half(y);
       if (h < 0) continue;
@@ -543,6 +547,7 @@ var GW = window.GW || (window.GW = {});
     const { set, lit } = painterOps(L, pb, pl);
     const gy = L.gy, b = L.b;
     for (const t of b.towers) gcTower(L, pb, pl, t.x0, t.w, t.top, b.podTop, t.kind);
+    if (GW.interiors) GW.interiors.region(L, { x0: b.bx0, x1: b.bx1 - 1, y0: b.podTop + 1, base: gy, fh: 14, kind: 'mall' });
     // podium mall
     const stone = hex32('#5a5f68'), stoneL = hex32('#737983'), glass = hex32('#244a5c'), glassL = hex32('#3d6f86'), band = hex32('#d9dde0');
     for (let y = b.podTop; y < gy; y++) for (let x = b.bx0; x < b.bx1; x++) {
@@ -597,7 +602,7 @@ var GW = window.GW || (window.GW = {});
     // plain white blocks around, like the real neighbourhood
     block(L, pb, pl, b.bx0, b.wingW, gy - 9 * 7 - 2, gy - 1, { wall: '#eceeed', win: '#4e6475', roof: '#9aa0a4', litP: 0.42 });
     block(L, pb, pl, b.bx1 - b.wingW, b.wingW, gy - 11 * 7 - 2, gy - 1, { wall: '#eceeed', win: '#4e6475', roof: '#9aa0a4', litP: 0.42 });
-    shaiba(L, pb, pl, b.cx, gy - 1, b.s);
+    shaiba(L, pb, pl, b.cx, gy - 1, b.s, { studio: true });
     // lobby doors
     for (let y = gy - 9; y < gy; y++) for (let x = b.cx - 8; x < b.cx + 8; x++) { set(x, y, (x - b.cx) % 4 === 0 ? hex32('#8fa3ae') : hex32('#0f2630')); lit(x, y, hex32('#ffcf7a')); }
     // address plaque by the door
@@ -643,6 +648,10 @@ var GW = window.GW || (window.GW = {});
     const fin = hex32('#dde1e4'), finS = hex32('#c6cbcf'), finD = hex32('#a3aab0'), gold = hex32('#e2af38'), goldD = hex32('#b98a2b'), goldL = hex32('#f2cc63');
     const glass = hex32('#2a5064'), glassL = hex32('#4b7d95'), mull = hex32('#17303b'), cap = hex32('#8b9298'), capL = hex32('#b4bac0');
     const prowX1 = b.bx0 + 46, galX0 = b.bx1 - 72;
+    if (GW.interiors) {
+      GW.interiors.region(L, { x0: b.bx0, x1: b.bx1 - 1, y0: b.roof, base: gy, fh: 20, kind: 'mall' });
+      GW.interiors.region(L, { x0: b.bx0, x1: prowX1 - 1, y0: b.top, base: gy, fh: 40, kind: 'cinema' });
+    }
     // main box: silver fins, stepped yellow panels, glazed shops on the ground floor
     for (let x = prowX1; x < galX0; x++) for (let y = b.roof; y < gy; y++) {
       const r = y - b.roof;

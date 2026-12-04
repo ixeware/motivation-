@@ -100,6 +100,15 @@ var GW = window.GW || (window.GW = {});
       name: 'АМИНА', tpl: 'fwide', female: true, heavy: true, pound: true, freq: 1,
       c: { C: '#1d2a4a', S: '#e3b58c', D: '#2e5fb8', P: '#2e5fb8', F: '#f2f2f2', Q: '#0d0d10' },
     },
+    // drivers: they ride through in their cars (rides.js) and only walk after bailing out
+    appan: {
+      name: 'АППАН', tpl: 'male', driver: true, freq: 0, color: '#7fb2ff',
+      c: { H: '#120d0a', S: '#d4a27a', T: '#1d4ea8', B: '#1d4ea8', P: '#1a1c22', F: '#f2f2f2', Q: '#0d0d10' },
+    },
+    rasul: {
+      name: 'РАСУЛ', tpl: 'tall', driver: true, freq: 0, color: '#d8dde3',
+      c: { H: '#0f0b08', S: '#d0a07a', E: '#0f0b08', T: '#121214', P: '#121214', F: '#151515', Q: '#0d0d10' },
+    },
   };
   // нефоры с набережной у Грозный Молла (not real people: archetypes)
   const NEFORS = C.NEFORS = {
@@ -160,6 +169,8 @@ var GW = window.GW || (window.GW = {});
     },
   };
   Object.assign(LINES, {
+    appan: { idle: ['СХОД РАЗВАЛ Д1АЯЬЛ', '340I НА ХОДУ'], blast: ['СХОД РАЗВАЛ Д1АЯЬЛ'], react: ['СХОД РАЗВАЛ Д1АЯЬЛ'], hit: ['СХОД РАЗВАЛ Д1АЯЬЛ'] },
+    rasul: { idle: ['GLE 53 НА ХОДУ', 'АМГ - ЭТО ЗВУК'], blast: ['ЭЭ, МАШИНУ НЕ ТРОГАЙ!', 'ПОЛИРОВКУ ПОЦАРАПАЛ!'], hit: ['ЭЭ, МАШИНУ НЕ ТРОГАЙ!', 'ПОЛИРОВКУ ПОЦАРАПАЛ!', 'ЭТО ЖЕ АМГ!'] },
     emo: { idle: ['ЭТО НЕ ФАЗА, МАМ', 'МЕНЯ НИКТО НЕ ПОНИМАЕТ', 'ДОЖДЬ - МОЯ ПОГОДА', 'ЧЁРНЫЙ - МОЙ ЦВЕТ', 'ЧЁЛКА НА ГЛАЗ - ЭТО СТИЛЬ'], blast: ['КАК И МОЯ ДУША', 'ВСЁ ТЛЕН'] },
     gotka: { idle: ['СОЛНЦЕ СЛИШКОМ ЯРКОЕ', 'Я ЖДУ НОЧЬ', 'ЛЮБЛЮ ТУМАН', 'СУНЖА СЕГОДНЯ МРАЧНАЯ'], blast: ['КРАСИВО ГОРИТ', 'ТЛЕН И ПЕПЕЛ'] },
     punk: { idle: ['ПАНКИ ХОЙ!', 'АНАРХИЯ!', 'ИРОКЕЗ НЕ ТРОГАТЬ', 'ДАЙ ГИТАРУ, ЩАС СЫГРАЮ'], blast: ['ВОТ ЭТО ПАНК!', 'ЕЩЁ! ЕЩЁ!'], react: ['ВОТ ЭТО ПАНК!', 'ХОЙ!', 'ЕЩЁ ДАВАЙ!'] },
@@ -257,7 +268,7 @@ var GW = window.GW || (window.GW = {});
     const L = GW.world.L;
     const isl = spawnChar('islam', rnd(L.playW * 0.2, L.playW * 0.8));
     isl.goal = isl.goal === 'enter' ? 'pass' : isl.goal;
-    const others = Object.keys(CREW).filter(k => k !== 'islam');
+    const others = Object.keys(CREW).filter(k => k !== 'islam' && !CREW[k].driver);
     for (let i = 0; i < 2; i++) spawnChar(others.splice((Math.random() * others.length) | 0, 1)[0], rnd(20, L.playW - 20));
     if (neforScene()) {
       spawnGroup(['emo', 'gotka', 'altushka'], rnd(L.playW * 0.12, L.playW * 0.3));
@@ -330,7 +341,7 @@ var GW = window.GW || (window.GW = {});
         if (free.length >= 2 && Math.random() < 0.5) spawnGroup(free.sort(() => Math.random() - 0.5).slice(0, 2), rnd(30, L.playW - 30));
         else if (free.length) spawnChar(pick(free));
       } else if (n < 4) {
-        const free = Object.keys(CREW).filter(k => !here[k]);
+        const free = Object.keys(CREW).filter(k => !here[k] && !CREW[k].driver);
         let sum = 0; for (const k of free) sum += CREW[k].freq;
         let r = Math.random() * sum;
         for (const k of free) { r -= CREW[k].freq; if (r <= 0) { const s = spawnChar(k); if (Math.random() < 0.5) setTimeout(() => C.say(s, 'idle'), 1500); break; } }

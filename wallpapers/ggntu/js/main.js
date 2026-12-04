@@ -54,7 +54,7 @@ var GW = window.GW || (window.GW = {});
     ready = true;
   }
 
-  GW.onSceneReady = [];
+  GW.onSceneReady = GW.onSceneReady || []; // other files may have registered already
   GW.setScene = function (id) {
     if (!GW.scenes[id]) return;
     if (id !== cfg.scene) GW.prevScene = cfg.scene;

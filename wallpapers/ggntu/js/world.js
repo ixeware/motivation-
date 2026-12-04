@@ -99,12 +99,17 @@ var GW = window.GW || (window.GW = {});
     BQ = [0, 1, 2, 3].map(() => new Int32Array(W * H));
     world.chunks = [];
     // destructible layers: the city behind (back) and the main building (front)
+    L.rooms = [];
+    L.curLayer = 'back';
     world.back = newLayer('back');
     if (sc.back) sc.back(L, world.back.b, world.back.lit, (x, y) => { if (x >= 0 && y >= 0 && x < W && y < H) world.back.anch[(y | 0) * W + (x | 0)] = 1; });
     finalizeLayer(world.back);
+    L.curLayer = 'front';
     world.front = newLayer('front');
     sc.front(L, world.front.b, world.front.lit);
     finalizeLayer(world.front);
+    // rooms behind the facades
+    if (GW.interiors) { GW.interiors.build(L, world.back, 'back'); GW.interiors.build(L, world.front, 'front'); }
     if (b.poleTop != null) for (let y = b.poleTop - 2; y <= b.roofApex + 1; y++) for (let x = b.cx - 1; x <= b.cx + 1; x++) world.front.protect[y * W + x] = 1;
     world.layers = [world.front, world.back];
     L.bb = world.front.bb;
@@ -375,7 +380,9 @@ var GW = window.GW || (window.GW = {});
     }
     return rgba32(c[0], c[1], c[2], INT_A);
   }
-  world.interiorAt = interiorAt;
+  // the room behind a facade pixel: painted interiors (interiors.js) or the generic fill
+  function innerAt(ly, i, x, y) { const v = ly.inner ? ly.inner[i] : 0; return v || interiorAt(x, y); }
+  world.interiorAt = (x, y, ly) => { x |= 0; y |= 0; ly = ly || world.front; return innerAt(ly, y * L.W + x, x, y); };
   const isFacade = c => (c >>> 24) === 255;
 
   function removeIn(ly, x, y) {
@@ -452,9 +459,8 @@ var GW = window.GW || (window.GW = {});
         hits++;
         const facade = isFacade(c);
         if (facade) ly.intact--;
-        if (d <= core + jag * 0.5 || !facade) { P[i] = 0; removed++; }
-        else P[i] = interiorAt(x, y);
-        LP[i] = 0;
+        if (d <= core + jag * 0.5 || !facade) { P[i] = 0; removed++; LP[i] = 0; }
+        else { P[i] = innerAt(ly, i, x, y); LP[i] = ly.innerLit ? ly.innerLit[i] : 0; }
         if (Math.random() < pSpawn && GW.fx) {
           const nx = d > 0.01 ? dx / d : rnd(-1, 1), ny = d > 0.01 ? dy / d : rnd(-1, 1);
           const s = speed * rnd(0.3, 1.1);
@@ -489,7 +495,7 @@ var GW = window.GW || (window.GW = {});
       const dx = x + 0.5 - cx, dy = y + 0.5 - cy, d = Math.sqrt(dx * dx + dy * dy);
       if (d > gr || Math.random() > 1 - 0.7 * Math.max(0, d - r) / (gr - r)) continue;
       const c = P[i];
-      P[i] = interiorAt(x, y); LP[i] = 0; ly.intact--; n++;
+      P[i] = innerAt(ly, i, x, y); LP[i] = ly.innerLit ? ly.innerLit[i] : 0; ly.intact--; n++;
       if (GW.fx && Math.random() < 0.3) {
         const s = rnd(30, 110), k = 1 / (d + 0.1);
         GW.fx.debris(x + 0.5, y + 0.5, dx * k * s + rnd(-20, 20), dy * k * s - rnd(10, 50), mix32(c, 1.35), isBack ? -1 : rnd(L.gy + 2, L.gy + 44));
