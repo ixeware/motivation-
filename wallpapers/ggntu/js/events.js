@@ -2884,7 +2884,7 @@ var GW = window.GW || (window.GW = {});
         const am = crew('amin') || anyCrew(); if (am && am !== isl) setTimeout(() => sayS(am, 'ОН СМОТРИТ МНЕ В ДУШУ', 2.4), 4200);
       }
     } else if (e.phase === 'phonk') {
-      setGray(Math.min(0.75, e.t * 0.8));
+      setGray(Math.min(0.6, e.t * 0.7));
       e.step -= wdt;
       if (e.step <= 0) {
         e.step += 0.14; const i = (e.si++) % 16;
@@ -3108,8 +3108,8 @@ var GW = window.GW || (window.GW = {});
   }
   const ICE = [72, 76, 79, 76, 77, 74, 71, 74, [72, 2]];
   function icecream(x) {
-    const L = LL(), dir = 1, y = L.carLaneNear;
-    const e = ent('icecream', { persistent: true, v: { x: -20, y, dir }, stopX: clamp(x, 70, L.playW - 70), phase: 'in', q: [], served: [], serveT: 2, jT: 0, update: iceUpdate, draw: iceDraw });
+    const L = LL(), dir = -1, y = L.carLaneFar;
+    const e = ent('icecream', { persistent: true, v: { x: L.playW + 20, y, dir }, stopX: clamp(x, 70, L.playW - 70), phase: 'in', q: [], served: [], serveT: 2, jT: 0, update: iceUpdate, draw: iceDraw });
     e.a = anchor(e);
     e.cleanup = () => { for (const s of e.q) if (s.evQ && s.state === 'idle') { s.state = 'walk'; s.goal = 'pass'; } };
     guard(e);
@@ -3121,11 +3121,11 @@ var GW = window.GW || (window.GW = {});
     setAnchor(e.a, v.x, v.y - 24);
     e.jT -= wdt;
     if (e.jT <= 0 && v.x > -10 && v.x < L.playW + 10) { e.jT = 5.5; tune(ICE, { type: 'triangle', step: 0.16, gain: 0.045, pan: pan(v.x) }); tune(ICE.map(n => Array.isArray(n) ? [n[0] + 12, n[1]] : n + 12), { type: 'sine', step: 0.16, gain: 0.015, pan: pan(v.x) }); }
-    for (const c of AC().cars) if (c.state === 'drive' && Math.abs(c.y - v.y) < 4 && c.x < v.x - 10 && c.x > v.x - 60) c.cur = 0;
+    for (const c of AC().cars) if (c.state === 'drive' && Math.abs(c.y - v.y) < 4 && c.x > v.x + 10 && c.x < v.x + 60) c.cur = 0;
     const winX = v.x, qy = L.laneBot;
     if (e.phase === 'in') {
-      v.x += 40 * wdt;
-      if (v.x >= e.stopX) {
+      v.x -= 40 * wdt;
+      if (v.x <= e.stopX) {
         v.x = e.stopX; e.phase = 'sell'; e.t = 0; sayAt(e.a, 'МОРОЖЕНОЕ! ХОЛОДНОЕ!', 2.2);
         const cand = studs(s => Math.abs(s.x - winX) < 200).sort((a, b) => Math.abs(a.x - winX) - Math.abs(b.x - winX)).slice(0, 6);
         for (const s of cand) { s.evQ = true; e.q.push(s); }
@@ -3134,13 +3134,13 @@ var GW = window.GW || (window.GW = {});
     } else if (e.phase === 'sell') {
       e.q = e.q.filter(s => AC().students.indexOf(s) >= 0 && (free(s) || s.state === 'idle'));
       e.q.forEach((s, i) => {
-        const tx = winX - 6 - i * 6;
+        const tx = winX + 6 + i * 6;
         if (Math.abs(s.x - tx) > 1.5) { s.state = 'flee'; s.sp = 40; s.dir = tx > s.x ? 1 : -1; s.ly = qy; }
-        else { s.state = 'idle'; s.idleLeft = 2; s.dir = 1; s.x = tx; }
+        else { s.state = 'idle'; s.idleLeft = 2; s.dir = -1; s.x = tx; }
       });
       e.serveT -= wdt;
       const head = e.q[0];
-      if (e.serveT <= 0 && head && head.state === 'idle' && Math.abs(head.x - (winX - 6)) < 2) {
+      if (e.serveT <= 0 && head && head.state === 'idle' && Math.abs(head.x - (winX + 6)) < 2) {
         e.serveT = 1.6; e.q.shift(); head.evQ = false;
         pop(head.x, head.y - 16, pick(['ПЛОМБИР!', 'ЭСКИМО!', 'ФИСТАШКОВОЕ!', 'В СТАКАНЧИКЕ!']), '#ffd6e6', 1.1); S.ching(head.x);
         head.state = 'walk'; head.goal = 'pass'; head.dir = Math.random() < 0.5 ? -1 : 1; head.sp = rnd(16, 22);
@@ -3149,8 +3149,8 @@ var GW = window.GW || (window.GW = {});
       }
       if ((e.q.length === 0 && e.t > 5) || e.t > 18) { e.phase = 'out'; e.t = 0; sayAt(e.a, 'ДО ЗАВТРА!', 1.6); for (const s of e.q) { s.evQ = false; s.state = 'walk'; s.goal = 'pass'; } e.q = []; }
     } else if (e.phase === 'out') {
-      if (e.t > 1) v.x += 45 * wdt;
-      if (v.x > L.playW + 30 && e.served.every(o => o.t <= 0)) return finish(e);
+      if (e.t > 1) v.x -= 45 * wdt;
+      if (v.x < -30 && e.served.every(o => o.t <= 0)) return finish(e);
     }
     for (const o of e.served) o.t -= wdt;
     return true;
@@ -3196,8 +3196,20 @@ var GW = window.GW || (window.GW = {});
     ctx.restore();
   }
   function kaiju(x) {
-    const L = LL(), kx = clamp(x, 90, L.playW - 90);
-    const e = ent('kaiju', { persistent: true, kx, b: L.gy - 62, ax: kx - 120, cx: kx + 120, phase: 'in', pose: 'idle', open: 0, flip: 0, cy: 0, update: kaijuUpdate, drawBg: kaijuDraw });
+    const L = LL();
+    // they stand on the far ridge (the first opaque row of the static background), where nothing in front hides them
+    let ridge = null;
+    try { const c = W().bg.c, d = c.getContext('2d').getImageData(0, 0, c.width, L.gy).data; ridge = xx => { xx = clamp(Math.round(xx), 0, c.width - 1); for (let y = 20; y < L.gy; y++) if (d[(y * c.width + xx) * 4 + 3] > 0) return y; return L.gy - 60; }; } catch (err) { ridge = () => L.gy - 90; }
+    let kx = clamp(x, 90, L.playW - 90), bs = -1e9, kb = L.gy - 90;
+    for (let cx = 90; cx <= L.playW - 90; cx += 10) {
+      const rs = []; for (let xx = cx - 60; xx <= cx + 60; xx += 10) rs.push(ridge(xx)); rs.sort((p, q) => p - q);
+      const bb = clamp(rs[(rs.length * 0.6) | 0] + 8, 70, L.gy - 20);
+      let sum = 0, n = 0;
+      for (let xx = cx - 70; xx <= cx + 70; xx += 5) { sum += clamp(Math.min(roofAt(xx, 'back'), roofAt(xx), bb) - (bb - 80), 0, 80); n++; }
+      const sc = sum / n - Math.abs(cx - x) * 0.1;
+      if (sc > bs) { bs = sc; kx = cx; kb = bb; }
+    }
+    const e = ent('kaiju', { persistent: true, kx, b: kb, ax: kx - 220, cx: kx + 220, phase: 'in', pose: 'idle', open: 0, flip: 0, cy: 0, update: kaijuUpdate, drawBg: kaijuDraw });
     e.a = anchor(e);
     noise({ type: 'lowpass', f0: 140, f1: 80, dur: 2, gain: 0.3, a: 0.5 });
   }
@@ -3207,7 +3219,7 @@ var GW = window.GW || (window.GW = {});
     e.t += wdt;
     const boom = (g) => { noise({ type: 'lowpass', f0: 150, f1: 50, dur: 0.9, gain: g || 0.35, delay: 0.25, pan: pan(e.kx) }); };
     if (e.phase === 'in') {
-      e.ax = lerp(e.kx - 120, e.kx - 22, smooth(e.t / 4)); e.cx = lerp(e.kx + 120, e.kx + 20, smooth(e.t / 4));
+      e.ax = lerp(e.kx - 220, e.kx - 44, smooth(e.t / 4)); e.cx = lerp(e.kx + 220, e.kx + 40, smooth(e.t / 4));
       if (e.t > 4) {
         e.phase = 'fight'; e.t = 0;
         for (const s of studs()) if (Math.random() < 0.65) watch(s, e.kx, rnd(8, 14));
@@ -3217,19 +3229,19 @@ var GW = window.GW || (window.GW = {});
       const cyc = e.t % 2.4;
       e.pose = cyc > 0.6 && cyc < 1 ? 'punch' : 'idle';
       e.open = cyc > 1.4 && cyc < 1.9 ? 3 : 0;
-      e.cx = e.kx + 20 + (cyc > 0.7 && cyc < 1.3 ? 6 : 0);
-      e.ax = e.kx - 22 + (cyc > 1.5 && cyc < 2 ? -5 : 0);
+      e.cx = e.kx + 40 + (cyc > 0.7 && cyc < 1.3 ? 12 : 0);
+      e.ax = e.kx - 44 + (cyc > 1.5 && cyc < 2 ? -10 : 0);
       if (cyc < 0.7 && cyc + wdt >= 0.7) { e.hit = 0.15; boom(); }
-      if (cyc < 1.55 && cyc + wdt >= 1.55) { e.hit = 0.15; e.hitX = e.ax + 6; boom(0.25); }
+      if (cyc < 1.55 && cyc + wdt >= 1.55) { e.hit = 0.15; e.hitX = e.ax + 12; boom(0.25); }
       if (e.hit > 0) e.hit -= wdt;
       if (e.t > 10) { e.phase = 'toss'; e.t = 0; e.pose = 'punch'; boom(0.5); }
     } else if (e.phase === 'toss') {
-      e.cx += 60 * wdt; e.cy = -Math.sin(Math.min(1, e.t / 1.6) * Math.PI) * 30 + (e.t > 1.6 ? (e.t - 1.6) * 60 : 0); e.flip += 4 * wdt;
+      e.cx += 110 * wdt; e.cy = -Math.sin(Math.min(1, e.t / 1.6) * Math.PI) * 60 + (e.t > 1.6 ? (e.t - 1.6) * 120 : 0); e.flip += 4 * wdt;
       if (e.t > 0.8) e.pose = 'chest';
       if (e.t > 0.9 && !e.roared) { e.roared = true; noise({ type: 'bandpass', f0: 300, f1: 150, q: 1.5, dur: 1.6, gain: 0.2, delay: 0.3, pan: pan(e.kx) }); }
       if (e.t > 3.5) { e.phase = 'out'; e.t = 0; e.pose = 'idle'; }
     } else if (e.phase === 'out') {
-      e.ax -= 18 * wdt;
+      e.ax -= 30 * wdt;
       if (e.t > 5) return finish(e);
     }
     return true;
@@ -3237,10 +3249,11 @@ var GW = window.GW || (window.GW = {});
   function kaijuDraw(ctx, t) {
     const e = this, b = e.b;
     ctx.globalAlpha = e.phase === 'out' ? Math.max(0, 0.85 - e.t * 0.17) : Math.min(0.85, e.t * 0.5 + (e.phase === 'in' ? 0 : 0.85));
-    drawApe(ctx, Math.round(e.ax), b, e.pose, t);
-    if (e.phase !== 'out') drawCrab(ctx, Math.round(e.cx), Math.round(b + e.cy), e.open, e.flip, t);
+    // giants: drawn at 2x so they read from the plaza
+    ctx.save(); ctx.translate(Math.round(e.ax), b); ctx.scale(2, 2); drawApe(ctx, 0, 0, e.pose, t); ctx.restore();
+    if (e.phase !== 'out') { ctx.save(); ctx.translate(Math.round(e.cx), Math.round(b + e.cy)); ctx.scale(2, 2); drawCrab(ctx, 0, 0, e.open, e.flip, t); ctx.restore(); }
     ctx.globalAlpha = 1;
-    if (e.hit > 0) { const hx = Math.round(e.hitX || e.ax + 24), hy = b - 28; rect(ctx, '#ffffff', hx - 2, hy, 5, 1); rect(ctx, '#ffffff', hx, hy - 2, 1, 5); rect(ctx, '#ffe14a', hx - 1, hy - 1, 3, 3); }
+    if (e.hit > 0) { const hx = Math.round(e.hitX || e.ax + 48), hy = b - 58; rect(ctx, '#ffffff', hx - 4, hy, 9, 1); rect(ctx, '#ffffff', hx, hy - 4, 1, 9); rect(ctx, '#ffe14a', hx - 1, hy - 1, 3, 3); }
   }
   reg({
     id: 'kaiju', ru: 'БИТВА ГИГАНТОВ', en: 'KAIJU BATTLE', cd: 6, weight: 0.9, fire: kaiju, when: () => !indoor(),

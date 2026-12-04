@@ -1108,7 +1108,8 @@ var GW = window.GW || (window.GW = {});
         c.x += c.vx * h; c.y += c.vy * h; c.ang += c.va * h;
         let r = contact(c);
         // a heavy piece snagged on a jagged edge or balanced on a point crushes it and scrapes on
-        if (r && (r.sideN || r.ceil || (r.stN && r.stN <= 2 && c.n > 150)) && !(r.stN > 2) && shear(c)) {
+        // (not while a force field drags it: it would saw its way through the building)
+        if (r && !pulled && (r.sideN || r.ceil || (r.stN && r.stN <= 2 && c.n > 150)) && !(r.stN > 2) && shear(c)) {
           c.vy *= 0.96; c.vx *= 0.96;
           if (r.gN) { r.stN = 0; r.sideN = 0; r.ceil = false; } else r = null;
         }
