@@ -1865,7 +1865,7 @@ var GW = window.GW || (window.GW = {});
       if (close || e.t > 11) {
         e.phase = 'up'; e.t = 0; e.cx = e.tx; e.cy = 60; flapNoise(e.tx, 0.35); FX().addShake(0.5);
         setAnchor(e.a, e.tx, 40); if (Math.random() < 0.5) sayAt(e.a, 'ГУРЛЫ-ГУРЛЫ!', 1.5);
-        const c = anyCrew(); if (c && Math.random() < 0.5) setTimeout(() => sayS(c, pick(['КРЫСЫ С КРЫЛЬЯМИ', 'ГОЛУБИ ГГНТУ - ЛЕГЕНДЫ'])), 900);
+        const c = anyCrew(); if (c && Math.random() < 0.5) setTimeout(() => sayS(c, pick(['КРЫСЫ С КРЫЛЬЯМИ', 'ГОЛУБИ ГРОЗНОГО - ЛЕГЕНДЫ'])), 900);
       }
     }
     return true;
@@ -2376,7 +2376,7 @@ var GW = window.GW || (window.GW = {});
     if (ok('sbell', 170) && e.x > -60 && e.x < L.playW + 60) S.jingle(e.x);
     setAnchor(e.a, e.x, e.y - 18);
     if (!e.said && e.x > 20 && e.x < L.playW - 20) { e.said = 1; sayAt(e.a, 'ХО-ХО-ХО!', 2); }
-    if (e.said === 1 && Math.abs(e.x - e.cx) < 30) { e.said = 2; sayAt(e.a, pick(['С НАСТУПАЮЩИМ!', 'ВСЕМ ЗАЧЁТ АВТОМАТОМ!', 'ПОДАРКИ ДЛЯ ГГНТУ!']), 2.6); }
+    if (e.said === 1 && Math.abs(e.x - e.cx) < 30) { e.said = 2; sayAt(e.a, pick(['С НАСТУПАЮЩИМ!', 'ВСЕМ ЗАЧЁТ АВТОМАТОМ!', 'ПОДАРКИ ВСЕМ!']), 2.6); }
     if (Math.abs(e.x - e.cx) < 90 && e.drops < 14 && Math.random() < wdt * 4) {
       e.drops++;
       const c = pick(GIFT_COLS);
@@ -2481,7 +2481,7 @@ var GW = window.GW || (window.GW = {});
         if (Math.random() < 0.7) FX().smoke(e.x + rnd(-2, 2), e.ry + 4, 'smoke', rnd(2, 3.5), rnd(-8, 8), rnd(0, 10), rnd(2, 3.5));
         FX().light(e.x, e.ry, 40, [255, 180, 90], 0.6, 0.05);
       }
-      if (e.ry < -60 && !e.gone) { e.gone = true; e.t = 0; const s = pick(studs()); if (s) sayS(s, pick(['КУРСОВАЯ УЛЕТЕЛА...', 'ОНА ВЕРНЁТСЯ?', 'ГГНТУ В КОСМОСЕ!']), 2.6); }
+      if (e.ry < -60 && !e.gone) { e.gone = true; e.t = 0; const s = pick(studs()); if (s) sayS(s, pick(['КУРСОВАЯ УЛЕТЕЛА...', 'ОНА ВЕРНЁТСЯ?', 'МЫ В КОСМОСЕ!']), 2.6); }
       if (e.gone && e.t > 3) return finish(e);
     }
     return true;
@@ -2584,7 +2584,7 @@ var GW = window.GW || (window.GW = {});
       if ((m.ux - m.digTo) * d >= 0) { m.phase = 'out'; m.t = 0; m.x = m.ux; m.y = L.laneTop + 5; dirtBurst(m.x, m.y, 20); W().crater(m.x, m.y, 8); }
     } else if (m.phase === 'out') {
       m.rise = Math.min(1, m.t / 0.4); m.wave = true;
-      if (m.t > 0.5 && !m.bye) { m.bye = true; sayAt(m.a, pick(['СТАНЦИЯ «ГГНТУ»!', 'ПЕРВАЯ ВЕТКА ГОТОВА!']), 2.2); }
+      if (m.t > 0.5 && !m.bye) { m.bye = true; sayAt(m.a, pick(['СТАНЦИЯ «ЦЕНТР»!', 'ПЕРВАЯ ВЕТКА ГОТОВА!']), 2.2); }
       if (m.t > 2.8) { m.phase = 'gone'; m.t = 0; m.wave = false; dirtBurst(m.x, m.y, 10); }
     } else if (m.phase === 'gone') {
       m.rise = Math.max(0, 1 - m.t / 0.4);
