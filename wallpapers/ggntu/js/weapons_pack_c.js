@@ -2462,7 +2462,7 @@ var GW = window.GW || (window.GW = {});
   function vacStart(x, y) {
     if (!vac || !alive(vac)) vac = add({ k: 'pcVac', w: 'vacuum', x, y, t: 0, on: true, off: 0, store: [], suckT: 0, field: vacField, grab: vacGrab, update: vacUpdate, drawE: vacDrawE, draw: vacDraw });
     vac.on = true; vac.off = 0; vac.x = x; vac.y = y;
-    const o = U.origin(); vac.nx = o.x - 6; vac.ny = o.y - 10;
+    const o = U.origin(); vac.nx = Math.min(o.x - 6, LL().playW - 10); vac.ny = o.y - 6;
     tone({ type: 'sawtooth', f0: 80, f1: 160, dur: 0.3, gain: 0.05 });
   }
   function vacTick(x, y) { if (!vac || !alive(vac)) vacStart(x, y); vac.x = x; vac.y = y; vac.on = true; vac.off = 0; vac.__age = 0; }
@@ -2470,15 +2470,13 @@ var GW = window.GW || (window.GW = {});
     const e = vac;
     if (!e || !e.on) return;
     e.on = false;
-    // spit everything back out toward the cursor
-    const dx = e.x - e.nx, dy = e.y - e.ny, d = Math.hypot(dx, dy) || 1;
+    // let go: the bag empties back out of the mouth in a burst
     const n = Math.min(e.store.length, 400);
     for (let i = 0; i < n; i++) {
-      const sp = rnd(160, 300), a = rnd(-0.18, 0.18), ca = Math.cos(a), sa = Math.sin(a);
-      const ux = dx / d * ca - dy / d * sa, uy = dx / d * sa + dy / d * ca;
-      FX().debris(e.nx + rnd(-2, 2), e.ny + rnd(-2, 2), ux * sp, uy * sp - rnd(0, 60), e.store[i], null);
+      const a = rnd(-Math.PI, 0), sp = rnd(60, 220);
+      FX().debris(e.x + rnd(-2, 2), e.y + rnd(-2, 2), Math.cos(a) * sp, Math.sin(a) * sp, e.store[i], null);
     }
-    if (n) { SFX().pop(e.nx); noise({ type: 'bandpass', f0: 600, f1: 2000, q: 1, dur: 0.3, gain: 0.12 }); }
+    if (n) { SFX().pop(e.x); noise({ type: 'bandpass', f0: 600, f1: 2000, q: 1, dur: 0.3, gain: 0.12, pan: pan(e.x) }); FX().addShake(Math.min(3, n / 80)); }
     e.store.length = 0;
   }
   function vacField(o, dt) {
@@ -2504,20 +2502,13 @@ var GW = window.GW || (window.GW = {});
       o.vx *= 1 - Math.min(0.9, dt * 3); o.vy *= 1 - Math.min(0.9, dt * 3);
       return 1;
     }
-    // everything else rides the airflow from the cursor into the nozzle
-    const nx = this.nx, ny = this.ny;
-    const sx = nx - ax, sy = ny - ay, sl = Math.hypot(sx, sy) || 1;
-    const px = o.x - ax, py = o.y - ay;
-    const k = clamp((px * sx + py * sy) / (sl * sl), 0, 1);
-    const cx = ax + sx * k, cy = ay + sy * k, off = Math.hypot(o.x - cx, o.y - cy);
-    const reach = 14 + (1 - k) * 26;
-    if (off > reach) return 0;
-    const dn = Math.hypot(nx - o.x, ny - o.y) + 0.01;
-    if (dn < 8) { if (o.c !== undefined && this.store.length < 600) this.store.push(o.c); return 2; }
-    const pull = 900;
-    o.vx += ((nx - o.x) / dn * pull + (cx - o.x) * 8) * dt;
-    o.vy += ((ny - o.y) / dn * pull + (cy - o.y) * 8) * dt - 380 * dt;
-    o.vx *= 1 - Math.min(0.9, dt * 2.5); o.vy *= 1 - Math.min(0.9, dt * 2.5);
+    // loose debris and dust are drawn into the mouth and go down the hose
+    const dx = ax - o.x, dy = ay - o.y, d = Math.hypot(dx, dy) + 0.01;
+    if (d > 34) return 0;
+    if (d < 4) { if (o.c !== undefined && this.store.length < 600) this.store.push(o.c); return 2; }
+    const pull = 520 + (34 - d) * 30;
+    o.vx += (dx / d * pull - dy / d * 120) * dt; o.vy += (dy / d * pull + dx / d * 120) * dt - 300 * dt;
+    o.vx *= 1 - Math.min(0.9, dt * 3); o.vy *= 1 - Math.min(0.9, dt * 3);
     return 1;
   }
   function vacGrab(s) {
@@ -2539,38 +2530,60 @@ var GW = window.GW || (window.GW = {});
         const exposed = !w0.solidAt(px + 1, py) || !w0.solidAt(px - 1, py) || !w0.solidAt(px, py + 1) || !w0.solidAt(px, py - 1);
         if (!exposed || Math.random() < 0.4) continue;
         const c = w0.removePixel(px, py);
-        if (c) FX().debris(px, py, (e.nx - px) * 0.3, (e.ny - py) * 0.3, c, null);
+        if (c) FX().debris(px, py, (e.x - px) * 6, (e.y - py) * 6, c, null);
       }
       if (heapTop(e.x) <= e.y + 6 && heapTop(e.x) < LL().gy) w0.carveHeap(e.x, e.y, 4);
-      if (Math.random() < 0.3) FX().smoke(e.x + rnd(-6, 6), e.y + rnd(-6, 6), 'dust', 1.5, (e.nx - e.x) * 0.5, (e.ny - e.y) * 0.5, 0.6);
+      if (Math.random() < 0.3) { const a = rnd(0, TAU); FX().smoke(e.x + Math.cos(a) * 12, e.y + Math.sin(a) * 12, 'dust', 1.5, -Math.cos(a) * 30, -Math.sin(a) * 30, 0.4); }
     }
     return true;
   }
-  function vacDraw(ctx) {
+  function hosePt(e, k) {
+    const mx = (e.nx + e.x) / 2, my = Math.max(e.ny, e.y) + 26;   // the hose sags between machine and mouth
+    const u = 1 - k;
+    return [u * u * e.nx + 2 * u * k * mx + k * k * e.x, u * u * e.ny + 2 * u * k * my + k * k * e.y];
+  }
+  function vacDraw(ctx, t) {
     const e = this;
-    // the nozzle
+    const a = e.on ? 1 : Math.max(0, 1 - e.off / 0.3);
+    if (a <= 0.02) return;
+    ctx.globalAlpha = a;
+    // the machine in the corner
     const nx = Math.round(e.nx), ny = Math.round(e.ny);
-    const a = Math.atan2(e.y - e.ny, e.x - e.nx), ux = Math.cos(a), uy = Math.sin(a);
-    ctx.fillStyle = '#2a2d33';
-    for (let k = -2; k <= 8; k++) for (let s = -3; s <= 3; s++) ctx.fillRect(Math.round(nx + ux * k - uy * s * (k > 4 ? 1.3 : 1)), Math.round(ny + uy * k + ux * s * (k > 4 ? 1.3 : 1)), 1, 1);
-    ctx.fillStyle = '#d42a24';
-    for (let s = -3; s <= 3; s++) ctx.fillRect(Math.round(nx + ux * 2 - uy * s), Math.round(ny + uy * 2 + ux * s), 1, 1);
+    ctx.fillStyle = '#2a2d33'; ctx.fillRect(nx - 7, ny - 6, 14, 9);
+    ctx.fillStyle = '#d42a24'; ctx.fillRect(nx - 6, ny - 5, 12, 2);
+    ctx.fillStyle = '#9aa2ad'; ctx.fillRect(nx - 5, ny + 3, 3, 2); ctx.fillRect(nx + 2, ny + 3, 3, 2);
+    // the hose, with a ripple running along it while it sucks
+    const n = Math.max(12, Math.round(Math.hypot(e.x - e.nx, e.y - e.ny) / 2));
+    for (let i = 0; i <= n; i++) {
+      const k = i / n, [px, py] = hosePt(e, k);
+      const bulge = e.on && Math.abs(((t * 1.6) % 1) - (1 - k)) < 0.04 ? 1 : 0;
+      ctx.fillStyle = '#3a3f47'; ctx.fillRect(Math.round(px) - 1 - bulge, Math.round(py) - 1 - bulge, 3 + 2 * bulge, 3 + 2 * bulge);
+      if (i % 3 === 0) { ctx.fillStyle = '#6c7480'; ctx.fillRect(Math.round(px), Math.round(py) - 1, 1, 1); }
+    }
+    // the mouth: a funnel facing away from the hose
+    const [qx, qy] = hosePt(e, 0.9);
+    const ang = Math.atan2(e.y - qy, e.x - qx), ux = Math.cos(ang), uy = Math.sin(ang);
+    for (let k = -1; k <= 4; k++) {
+      const half = k < 1 ? 1.5 : 1.5 + (k - 1) * 1.1;
+      for (let s = -Math.ceil(half); s <= Math.ceil(half); s++) {
+        ctx.fillStyle = Math.abs(s) >= Math.ceil(half) - 0.5 ? '#d42a24' : (k === 4 ? '#111216' : '#2a2d33');
+        ctx.fillRect(Math.round(e.x - ux * (4 - k) - uy * s), Math.round(e.y - uy * (4 - k) + ux * s), 1, 1);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
   function vacDrawE(ctx, t) {
     const e = this;
     if (!e.on) return;
-    // airflow streaks running into the nozzle
-    const n = 18;
-    for (let i = 0; i < n; i++) {
-      const k = ((t * 2.2 + i / n) % 1);
-      const off = Math.sin(i * 7.1) * 12 * (1 - k);
-      const dx = e.nx - e.x, dy = e.ny - e.y, d = Math.hypot(dx, dy) || 1;
-      const px = e.x + dx * k - dy / d * off, py = e.y + dy * k + dx / d * off;
-      ctx.globalAlpha = 0.5 * (1 - k * 0.6); ctx.fillStyle = i % 3 ? '#e8f2ff' : '#9fd0ff';
-      ctx.fillRect(Math.round(px), Math.round(py), 2, 1);
+    // air rushing into the mouth from all around
+    for (let i = 0; i < 22; i++) {
+      const k = (t * 2.4 + i / 22) % 1, a = i * 2.39996 + t * 0.7, r = 30 * (1 - k) + 3;
+      ctx.globalAlpha = 0.25 + 0.55 * k; ctx.fillStyle = i % 3 ? '#e8f2ff' : '#9fd0ff';
+      ctx.fillRect(Math.round(e.x + Math.cos(a) * r), Math.round(e.y + Math.sin(a) * r), r > 14 ? 2 : 1, 1);
     }
-    ctx.globalAlpha = 0.6;
-    ring(ctx, e.x, e.y, 6 + (t * 20 % 4), 6 + (t * 20 % 4), '#e8f2ff', 2);
+    ctx.globalAlpha = 0.45;
+    const rr = 10 + 6 * (1 - ((t * 3) % 1));
+    ring(ctx, e.x, e.y, rr, rr, '#e8f2ff', 1);
     ctx.globalAlpha = 1;
   }
 
@@ -2718,43 +2731,59 @@ var GW = window.GW || (window.GW = {});
   }
 
   // ---------- super ball: a giant bouncy ball that never wants to stop ----------
+  // The ball lives in front of the building: thrown at the facade it smashes a dent, drops
+  // to the plaza, bounces off it at another spot of the facade, and so on, until it pops.
+  function sbAim(e, tx, ty, tt) {
+    e.tx = tx; e.ty = ty; e.tt = tt; e.st = 0; e.mode = 'fly';
+    e.vx = (tx - e.x) / tt; e.vy = (ty - e.y) / tt - 0.5 * G * tt;
+  }
   function superball(x, y) {
     const L = LL(), o = U.origin();
-    const x0 = o.x - 6, y0 = o.y - 12;
-    const tt = clamp(Math.hypot(x - x0, y - y0) / 320, 0.35, 1.1);
+    const x0 = Math.min(o.x - 6, L.playW - 11), y0 = o.y - 12;
     const floor = y >= L.gy ? clamp(y, L.gy + 6, L.H - 6) : L.gy + 12;
-    add({ k: 'pcBall', w: 'superball', x: x0, y: y0, vx: (x - x0) / tt, vy: (y - y0) / tt - 0.5 * G * tt, r: 5, floor, t: 0, life: 7, ang: 0, hitT: 0, update: sbUpdate, draw: sbDraw });
+    const e = add({ k: 'pcBall', w: 'superball', x: x0, y: y0, vx: 0, vy: 0, r: 5, floor, t: 0, life: 7, ang: 0, hitT: 0, hits: 0, update: sbUpdate, draw: sbDraw });
+    sbAim(e, x, y, clamp(Math.hypot(x - x0, y - y0) / 320, 0.35, 1.1));
     tone({ type: 'sine', f0: 300, f1: 900, dur: 0.15, gain: 0.06, pan: pan(x) });
   }
   function sbSolid(x, y) { return y < LL().gy && hard(x, y); }
-  function sbBounce(e, x, y, nx, ny) {
+  function sbBounce(e, x, y, big) {
     const sp = Math.hypot(e.vx, e.vy);
-    if (sp > 60) {
-      W().carve(x, y, 3.8, { debris: 22, speed: 60 + sp * 0.2, vx: -nx * 60, vy: -ny * 60, scorch: 0.4, core: 2.4 });
-      FX().addShake(Math.min(2.5, sp / 200));
+    if (big) {
+      W().carve(x, y, 5.5, { debris: 30, speed: 80 + sp * 0.2, scorch: 0.3, core: 3.5 });
+      FX().addShake(Math.min(3, 1 + sp / 250));
+      FX().ring(x, y, 10, 60, '#ffffff');
     }
     if (ok('sb', 50)) tone({ type: 'sine', f0: 140 + sp * 0.8, f1: 420 + sp * 1.4, dur: 0.12, gain: Math.min(0.12, 0.03 + sp / 4000), pan: pan(x) });
   }
+  // a new spot on the building to bounce at (or a high arc if there is nothing left to hit)
+  function sbNext(e) {
+    const L = LL();
+    for (let k = 0; k < 12; k++) {
+      const tx = clamp(e.x + rnd(-110, 110), 12, L.playW - 12), ty = rnd(Math.max(10, (L.b ? L.b.top : 60) - 10), L.gy - 12);
+      if (sbSolid(tx, ty)) return sbAim(e, tx, ty, rnd(0.5, 0.75));
+    }
+    sbAim(e, clamp(e.x + rnd(-80, 80), 12, L.playW - 12), rnd(60, 120), rnd(0.5, 0.7));
+  }
   function sbUpdate(dt) {
     const e = this, L = LL(), r = e.r;
-    e.t += dt;
-    e.vy += G * dt;
-    const n = Math.max(1, Math.ceil(Math.max(Math.abs(e.vx), Math.abs(e.vy)) * dt / 1.5));
-    const h = dt / n;
-    for (let i = 0; i < n; i++) {
-      const nx = e.x + e.vx * h;
-      const sx = Math.sign(e.vx) || 1;
-      if (sbSolid(nx + sx * r, e.y) || sbSolid(nx + sx * r, e.y - r * 0.6) || sbSolid(nx + sx * r, e.y + r * 0.6)) { sbBounce(e, nx + sx * r, e.y, sx, 0); e.vx = -e.vx * 0.93; }
-      else if (nx < 4 + r || nx > L.playW - 4 - r) { e.vx = -e.vx * 0.95; sbBounce(e, nx, e.y, sx, 0); }
-      else e.x = nx;
-      const ny = e.y + e.vy * h;
-      const sy = Math.sign(e.vy) || 1;
-      if (sbSolid(e.x, ny + sy * r) || sbSolid(e.x - r * 0.6, ny + sy * r) || sbSolid(e.x + r * 0.6, ny + sy * r)) { sbBounce(e, e.x, ny + sy * r, 0, sy); e.vy = -e.vy * 0.9; if (sy > 0 && Math.abs(e.vy) < 120) e.vy = -220; }
-      else if (ny > e.floor - r && e.vy > 0) { e.vy = -Math.max(Math.abs(e.vy) * 0.9, 230); sbBounce(e, e.x, e.floor, 0, 1); }
-      else if (ny < -60 && e.vy < 0) e.vy = Math.abs(e.vy) * 0.5;
-      else e.y = ny;
-    }
+    e.t += dt; e.st += dt;
+    e.vy += G * dt; e.x += e.vx * dt; e.y += e.vy * dt;
     e.ang += e.vx * dt / r;
+    if (e.mode === 'fly' && e.st >= e.tt) {
+      if (sbSolid(e.tx, e.ty)) {
+        e.x = e.tx; e.y = e.ty;
+        sbBounce(e, e.x, e.y, true);
+        e.hits++;
+        e.mode = 'drop'; e.vx = -e.vx * 0.25 + rnd(-30, 30); e.vy = -rnd(40, 90);
+      } else e.mode = 'drop';
+    }
+    if (e.mode === 'drop' && e.vy > 0 && e.y >= e.floor - r) {
+      e.y = e.floor - r;
+      sbBounce(e, e.x, e.floor, false);
+      FX().smoke(e.x, e.floor, 'dust', 2);
+      if (e.t < e.life - 0.8) sbNext(e); else { e.vy = -160; e.vx *= 0.5; }
+    }
+    if (e.x < 4 + r || e.x > L.playW - 4 - r) { e.x = clamp(e.x, 4 + r, L.playW - 4 - r); e.vx = -e.vx; }
     e.hitT -= dt;
     if (e.hitT <= 0) {
       e.hitT = 0.1;
