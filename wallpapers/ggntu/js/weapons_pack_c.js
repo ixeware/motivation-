@@ -12,7 +12,19 @@ var GW = window.GW || (window.GW = {});
   const LL = () => GW.world.L;
   const TAU = Math.PI * 2;
   const G = U.G || 380;
-  const add = U.add;
+  // Every pack C entity goes through this: update() results are made strictly boolean (the
+  // core removes an entity only on === false) and anything that is not persistent is retired
+  // after MAX_AGE s, so a stuck entity can never hold Wp.busy() and block the auto-rebuild.
+  const MAX_AGE = 45;
+  function add(e) {
+    const u = e.update;
+    if (u) e.update = function (dt) {
+      this.__age = (this.__age || 0) + dt;
+      if (!this.persistent && this.__age > (this.maxAge || MAX_AGE)) return false;
+      return !!u.call(this, dt);
+    };
+    return U.add(e);
+  }
   const ts = () => { const t = GW.timeScale; return t === undefined ? 1 : Math.max(0, t); };
   const pan = x => (SFX().panOf ? SFX().panOf(x) : 0);
   const noise = o => { if (SFX().noise) SFX().noise(o); };
@@ -692,7 +704,7 @@ var GW = window.GW || (window.GW = {});
     cdE.on = true; cdE.off = 0; cdE.x = x; cdE.y = y;
     tone({ type: 'sine', f0: 660, f1: 990, dur: 0.15, gain: 0.05, pan: pan(x) });
   }
-  function cdTick(x, y) { if (!cdE || !alive(cdE)) cdStart(x, y); cdE.x = x; cdE.y = y; cdE.on = true; cdE.off = 0; }
+  function cdTick(x, y) { if (!cdE || !alive(cdE)) cdStart(x, y); cdE.x = x; cdE.y = y; cdE.on = true; cdE.off = 0; cdE.__age = 0; }
   function cdStop() { if (cdE) cdE.on = false; }
   function cdUpdate(dt) {
     const e = this;
@@ -1570,7 +1582,10 @@ var GW = window.GW || (window.GW = {});
       c.vy += G * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.ang += c.va * dt;
       if (c.y >= c.floor) { c.done = true; c.y = c.floor; shatterClumpFloor(c); }
     }
-    return e.phase < 3 || (c && c.free && !c.done);
+    // done once the line is back and any lifted clump has landed; hard cap in case it never does
+    if (e.phase === 3 && e.t > 6) return false;
+    if ((e.life = (e.life || 0) + dt) > 10) return false;
+    return e.phase < 3 || !!(c && c.free && !c.done);
   }
   // a clump that lands out on the plaza: fragments scatter on the floor
   function shatterClumpFloor(c) {
@@ -2450,7 +2465,7 @@ var GW = window.GW || (window.GW = {});
     const o = U.origin(); vac.nx = o.x - 6; vac.ny = o.y - 10;
     tone({ type: 'sawtooth', f0: 80, f1: 160, dur: 0.3, gain: 0.05 });
   }
-  function vacTick(x, y) { if (!vac || !alive(vac)) vacStart(x, y); vac.x = x; vac.y = y; vac.on = true; vac.off = 0; }
+  function vacTick(x, y) { if (!vac || !alive(vac)) vacStart(x, y); vac.x = x; vac.y = y; vac.on = true; vac.off = 0; vac.__age = 0; }
   function vacStop() {
     const e = vac;
     if (!e || !e.on) return;
