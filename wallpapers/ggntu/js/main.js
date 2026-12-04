@@ -9,6 +9,7 @@ var GW = window.GW || (window.GW = {});
   const cfg = GW.cfg = {
     lang: 'ru', density: 1, cars: true, autoRebuild: true, rebuildDelay: 30,
     timeMode: 0, volume: 0.5, pixel: 0, showMenu: true, fps: 60,
+    scene: 'ggntu', sceneCycle: false, season: 0, weather: 0, weatherChange: true,
   };
 
   // URL overrides make testing easy: ?hour=22&lang=en&pixel=4
@@ -17,6 +18,7 @@ var GW = window.GW || (window.GW = {});
   if (qs.has('lang')) cfg.lang = qs.get('lang') === 'en' ? 'en' : 'ru';
   if (qs.has('pixel')) cfg.pixel = parseInt(qs.get('pixel'), 10) || 0;
   if (qs.has('mute')) GW.sfx.setMuted(true);
+  if (qs.has('scene')) cfg.scene = qs.get('scene');
 
   let W = 0, H = 0, P = 4;
   let front = null, lightTmp = null;
@@ -35,16 +37,31 @@ var GW = window.GW || (window.GW = {});
     view.style.height = (H * P / dpr) + 'px';
     ctx.imageSmoothingEnabled = false;
     const menuW = GW.ui.layout(W, H);
-    GW.world.init(W, H, menuW);
+    GW.world.init(W, H, menuW, cfg.scene);
     GW.actors.density = cfg.density;
     GW.actors.carsOn = cfg.cars;
     GW.weapons.init();
     GW.world.setTime(hourNow());
     GW.actors.init();
+    if (GW.weather) GW.weather.init();
+    if (GW.chars) GW.chars.init();
+    if (GW.services) GW.services.init();
     front = U.mk(W, H);
     lightTmp = U.mk(W, H);
     ready = true;
   }
+
+  GW.setScene = function (id) {
+    if (!GW.scenes[id]) return;
+    cfg.scene = id;
+    try { localStorage.setItem('ggntu-scene', id); } catch (e) { /* storage unavailable */ }
+    resize();
+  };
+  GW.nextScene = function () {
+    const ids = Object.keys(GW.scenes);
+    GW.setScene(ids[(ids.indexOf(cfg.scene) + 1) % ids.length]);
+  };
+  let sceneT = 0;
 
   function hourNow() {
     if (forcedHour !== null && !isNaN(forcedHour)) return forcedHour;
@@ -58,15 +75,26 @@ var GW = window.GW || (window.GW = {});
     }
   }
 
+  // GW.timeScale slows or stops the world (time stop); weapons and UI keep real time.
+  GW.timeScale = 1;
+  // GW.post: full-screen grading that effects may drive (0..1 each)
+  GW.post = { gray: 0, invert: 0, tint: null, tintA: 0 };
   function update(dt) {
-    t += dt;
+    const ts = Math.max(0, GW.timeScale);
+    const wdt = dt * ts;
+    t += wdt;
+    GW.realT = (GW.realT || 0) + dt;
     const hour = hourNow();
     GW.world.setTime(hour);
     GW.weapons.update(dt);
-    GW.world.update(dt);
-    GW.actors.update(dt, hour);
-    GW.fx.update(dt);
+    GW.world.update(wdt);
+    GW.actors.update(wdt, hour);
+    if (GW.chars) GW.chars.update(wdt, hour);
+    if (GW.services) GW.services.update(wdt);
+    GW.fx.update(wdt);
     GW.ui.update(dt);
+    if (GW.weather) GW.weather.update(wdt, dt);
+    if (cfg.sceneCycle) { sceneT += dt; if (sceneT > 600 && !GW.weapons.busy()) { sceneT = 0; GW.nextScene(); } }
     const W0 = GW.world;
     if (cfg.autoRebuild && W0.dirtyAny && !W0.rb.active && W0.chunks.length === 0 && !GW.weapons.busy()
       && performance.now() / 1000 - W0.lastHit > cfg.rebuildDelay) W0.startRebuild();
@@ -80,17 +108,26 @@ var GW = window.GW || (window.GW = {});
     f.clearRect(0, 0, W, H);
     world.drawChunks(f);
     GW.actors.draw(f, t);
+    if (GW.chars) GW.chars.drawWorld(f);
+    if (GW.services) GW.services.draw(f);
     GW.weapons.draw(f, t);
     fx.draw(f, false);
 
     ctx.save();
     if (fx.shake > 0.3) ctx.translate(Math.round(U.rnd(-1, 1) * fx.shake), Math.round(U.rnd(-1, 1) * fx.shake * 0.7));
+    const Wx = GW.weather;
     world.drawSky(ctx, t);
-    world.drawBackground(ctx);
+    if (Wx) Wx.drawSky(ctx, t);
+    world.drawStatic(ctx);
+    world.drawBack(ctx);
+    world.drawGround(ctx);
+    if (Wx) Wx.drawGround(ctx, t);
     world.drawBuilding(ctx, t);
+    if (Wx) Wx.drawCaps(ctx, t);
     ctx.drawImage(front.c, 0, 0);
+    if (Wx) Wx.drawFront(ctx, t);
 
-    let tint = tod.tint;
+    let tint = Wx ? Wx.tint(tod.tint) : tod.tint;
     if (fx.afterglow > 0) {
       const k = fx.afterglow * 0.55;
       tint = [U.lerp(tint[0], 255, k) | 0, U.lerp(tint[1], 160, k) | 0, U.lerp(tint[2], 110, k) | 0];
@@ -105,15 +142,14 @@ var GW = window.GW || (window.GW = {});
     if (la > 0.01) {
       const l = lightTmp.x;
       l.clearRect(0, 0, W, H);
-      l.globalAlpha = la;
-      l.drawImage(world.bgLit.c, 0, 0);
-      l.globalAlpha = 1;
-      l.globalCompositeOperation = 'destination-out';
-      l.drawImage(world.bCan.c, 0, 0);
-      l.globalCompositeOperation = 'source-over';
-      l.globalAlpha = la;
-      l.drawImage(world.litCan.c, 0, 0);
-      l.globalAlpha = 1;
+      const layer = (img, mask) => {
+        if (mask) { l.globalCompositeOperation = 'destination-out'; for (const m of mask) l.drawImage(m, 0, 0); }
+        l.globalCompositeOperation = 'source-over';
+        l.globalAlpha = la; l.drawImage(img, 0, 0); l.globalAlpha = 1;
+      };
+      layer(world.bgLit.c, null);
+      layer(world.back.litCan.c, [world.back.can.c, world.front.can.c]);
+      layer(world.front.litCan.c, [world.front.can.c]);
       l.globalCompositeOperation = 'destination-out';
       l.drawImage(world.heapCan.c, 0, 0);
       l.drawImage(front.c, 0, 0);
@@ -121,11 +157,32 @@ var GW = window.GW || (window.GW = {});
       ctx.drawImage(lightTmp.c, 0, 0);
     }
     GW.actors.drawEmissive(ctx, tod.dark, t);
+    if (GW.services) GW.services.drawE(ctx, t);
     fx.draw(ctx, true);
     GW.weapons.drawE(ctx, t);
     fx.drawLights(ctx, tod.dark, t);
+    if (GW.chars) GW.chars.drawOverlay(ctx, t);
     ctx.restore();
 
+    const post = GW.post;
+    if (post.gray > 0.01) {
+      ctx.globalAlpha = Math.min(1, post.gray);
+      ctx.globalCompositeOperation = 'saturation';
+      ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    }
+    if (post.invert > 0.01) {
+      ctx.globalAlpha = Math.min(1, post.invert);
+      ctx.globalCompositeOperation = 'difference';
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    }
+    if (post.tint && post.tintA > 0.01) {
+      ctx.globalAlpha = Math.min(1, post.tintA);
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = post.tint; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    }
     if (fx.flashA > 0.01) {
       ctx.globalAlpha = Math.min(1, fx.flashA);
       ctx.fillStyle = fx.flashCol;
@@ -174,13 +231,18 @@ var GW = window.GW || (window.GW = {});
   window.addEventListener('pointercancel', up);
   window.addEventListener('blur', up);
   window.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('wheel', e => {
+    const [x, y] = toWorld(e);
+    if (GW.ui.wheel(x, y, e.deltaY)) e.preventDefault();
+  }, { passive: false });
   window.addEventListener('keydown', e => {
     const m = /^Digit(\d)$/.exec(e.code);
     if (m) {
       const d = +m[1];
-      GW.weapons.select((d === 0 ? 9 : d - 1) + (e.shiftKey ? 10 : 0));
-      GW.ui.selFlash = 1.6; GW.ui.save();
-    } else if (e.code === 'KeyR') GW.world.startRebuild();
+      GW.ui.pick((d === 0 ? 9 : d - 1) + (e.shiftKey ? 10 : 0));
+    } else if (e.code === 'KeyQ' || e.code === 'BracketLeft') GW.ui.setCat(GW.ui.cat - 1);
+    else if (e.code === 'KeyE' || e.code === 'BracketRight') GW.ui.setCat(GW.ui.cat + 1);
+    else if (e.code === 'KeyR') GW.world.startRebuild();
     else if (e.code === 'KeyM') { GW.sfx.setMuted(!GW.sfx.muted); GW.ui.save(); }
   });
 
@@ -201,6 +263,16 @@ var GW = window.GW || (window.GW = {});
       case 'pixelSize': { const p = [0, 2, 3, 4, 5, 6][val | 0] || 0; if (p !== cfg.pixel) { cfg.pixel = p; resize(); } break; }
       case 'showMenu': cfg.showMenu = !!val; GW.ui.hidden = !cfg.showMenu; break;
       case 'fps': cfg.fps = (val | 0) === 1 ? 30 : 60; break;
+      case 'crew': if (GW.chars) { GW.chars.enabled = !!val; if (!val) GW.actors.students = GW.actors.students.filter(s => !s.ch); } break;
+      case 'location': {
+        const ids = ['ggntu', 'city', 'shaiba'];
+        cfg.sceneCycle = (val | 0) === ids.length;
+        const id = ids[val | 0];
+        if (id && id !== cfg.scene && GW.scenes[id]) GW.setScene(id);
+        break;
+      }
+      case 'season': cfg.season = val | 0; if (GW.weather) GW.weather.setSeasonMode(cfg.season); break;
+      case 'weather': cfg.weather = val | 0; if (GW.weather) GW.weather.setWeatherMode(cfg.weather); break;
       case 'rebuildNow': GW.world.startRebuild(); break;
     }
   };
@@ -211,6 +283,7 @@ var GW = window.GW || (window.GW = {});
   };
 
   // boot
+  try { const sc = localStorage.getItem('ggntu-scene'); if (sc && GW.scenes[sc] && !qs.has('scene')) cfg.scene = sc; } catch (e) { /* storage unavailable */ }
   GW.ui.lang = cfg.lang;
   GW.sfx.setVolume(cfg.volume);
   resize();

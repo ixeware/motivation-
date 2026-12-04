@@ -8,7 +8,7 @@ var GW = window.GW || (window.GW = {});
   const ents = Wp.ents = [];
   let L = null;
   const G = 380;
-  Wp.sel = 0; Wp.held = false; Wp.mx = 0; Wp.my = 0; Wp.acc = 0; Wp.cd = new Array(20).fill(0);
+  Wp.sel = 0; Wp.held = false; Wp.mx = 0; Wp.my = 0; Wp.acc = 0;
   Wp.beam = null;
 
   Wp.init = function () { L = GW.world.L; ents.length = 0; Wp.beam = null; Wp.held = false; };
@@ -606,45 +606,72 @@ var GW = window.GW || (window.GW = {});
     }
   }
 
-  // ---------- the list ----------
-  const LIST = Wp.LIST = [
-    { id: 'pistol', ru: 'ПИСТОЛЕТ', en: 'PISTOL', cd: 0.13, fire: (x, y) => { GW.sfx.shot(x); FX().impact(x, y, 1.4); } },
-    { id: 'rifle', ru: 'АВТОМАТ', en: 'ASSAULT RIFLE', tick: rifleTick, start() { Wp.acc = 0.085; } },
-    { id: 'shotgun', ru: 'ДРОБОВИК', en: 'SHOTGUN', cd: 0.5, fire: (x, y) => { GW.sfx.shot(x, true); for (let i = 0; i < 10; i++) { const a = rnd(0, Math.PI * 2), d = Math.sqrt(Math.random()) * 8; FX().impact(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.3); } GW.actors.blast(x, y, 12, 170, { noPanic: true }); } },
-    { id: 'flamer', ru: 'ОГНЕМЁТ', en: 'FLAMETHROWER', tick: flameTick },
-    { id: 'grenade', ru: 'ГРАНАТА', en: 'GRENADE', cd: 0.3, fire: (x, y) => throwIt('grenade', x, y) },
-    { id: 'molotov', ru: 'КОКТЕЙЛЬ МОЛОТОВА', en: 'MOLOTOV COCKTAIL', cd: 0.3, fire: (x, y) => throwIt('molotov', x, y) },
-    { id: 'tnt', ru: 'ДИНАМИТ', en: 'DYNAMITE', cd: 0.2, fire: placeTnt },
-    { id: 'rpg', ru: 'РПГ', en: 'ROCKET LAUNCHER', cd: 0.55, fire: rocket },
-    { id: 'mortar', ru: 'МИНОМЁТ', en: 'MORTAR', cd: 1.0, fire: mortar },
-    { id: 'air', ru: 'АВИАУДАР', en: 'AIRSTRIKE', cd: 2.2, fire: airstrike },
-    { id: 'ball', ru: 'ШАР-БАБА', en: 'WRECKING BALL', cd: 1.2, fire: wreckingBall },
-    { id: 'thermite', ru: 'ТЕРМИТ', en: 'THERMITE', cd: 0.35, fire: thermite },
-    { id: 'lightning', ru: 'МОЛНИЯ', en: 'LIGHTNING', cd: 0.4, fire: lightning },
-    { id: 'laser', ru: 'ОРБИТАЛЬНЫЙ ЛАЗЕР', en: 'ORBITAL LASER', tick: laserTick, stop() { if (Wp.beam) Wp.beam.dead = true; Wp.beam = null; } },
-    { id: 'acid', ru: 'КИСЛОТНЫЙ ДОЖДЬ', en: 'ACID RAIN', cd: 1.2, fire: acidRain },
-    { id: 'meteor', ru: 'МЕТЕОРИТ', en: 'METEOR', cd: 1.0, fire: meteor },
-    { id: 'tornado', ru: 'ТОРНАДО', en: 'TORNADO', cd: 2, max: 1, fire: tornado },
-    { id: 'quake', ru: 'ЗЕМЛЕТРЯСЕНИЕ', en: 'EARTHQUAKE', cd: 2, max: 1, fire: quake },
-    { id: 'hole', ru: 'ЧЁРНАЯ ДЫРА', en: 'BLACK HOLE', cd: 2, max: 1, fire: blackHole },
-    { id: 'nuke', ru: 'ЯДЕРНАЯ БОМБА', en: 'NUKE', cd: 6, max: 1, fire: nuke },
+  // ---------- categories and the list ----------
+  Wp.CATS = [
+    { id: 'gun', ru: 'СТВОЛЫ', en: 'GUNS' },
+    { id: 'melee', ru: 'БЛИЖНИЙ', en: 'MELEE' },
+    { id: 'boom', ru: 'ВЗРЫВЫ', en: 'BOOM' },
+    { id: 'heavy', ru: 'ТЯЖЁЛОЕ', en: 'HEAVY' },
+    { id: 'nature', ru: 'СТИХИИ', en: 'NATURE' },
+    { id: 'scifi', ru: 'SCI-FI', en: 'SCI-FI' },
+    { id: 'fun', ru: 'ПРИКОЛЫ', en: 'FUN' },
+    { id: 'anime', ru: 'АНИМЕ', en: 'ANIME' },
   ];
+  const LIST = Wp.LIST = [
+    { id: 'pistol', cat: 'gun', ru: 'ПИСТОЛЕТ', en: 'PISTOL', cd: 0.13, fire: (x, y) => { GW.sfx.shot(x); FX().impact(x, y, 1.4); } },
+    { id: 'rifle', cat: 'gun', ru: 'АВТОМАТ', en: 'ASSAULT RIFLE', tick: rifleTick, start() { Wp.acc = 0.085; } },
+    { id: 'shotgun', cat: 'gun', ru: 'ДРОБОВИК', en: 'SHOTGUN', cd: 0.5, fire: (x, y) => { GW.sfx.shot(x, true); for (let i = 0; i < 10; i++) { const a = rnd(0, Math.PI * 2), d = Math.sqrt(Math.random()) * 8; FX().impact(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.3); } GW.actors.blast(x, y, 12, 170, { noPanic: true }); } },
+    { id: 'flamer', cat: 'gun', ru: 'ОГНЕМЁТ', en: 'FLAMETHROWER', tick: flameTick, loop: 'flame' },
+    { id: 'grenade', cat: 'boom', ru: 'ГРАНАТА', en: 'GRENADE', cd: 0.3, fire: (x, y) => throwIt('grenade', x, y) },
+    { id: 'molotov', cat: 'boom', ru: 'КОКТЕЙЛЬ МОЛОТОВА', en: 'MOLOTOV COCKTAIL', cd: 0.3, fire: (x, y) => throwIt('molotov', x, y) },
+    { id: 'tnt', cat: 'boom', ru: 'ДИНАМИТ', en: 'DYNAMITE', cd: 0.2, fire: placeTnt },
+    { id: 'thermite', cat: 'boom', ru: 'ТЕРМИТ', en: 'THERMITE', cd: 0.35, fire: thermite },
+    { id: 'rpg', cat: 'heavy', ru: 'РПГ', en: 'ROCKET LAUNCHER', cd: 0.55, fire: rocket },
+    { id: 'mortar', cat: 'heavy', ru: 'МИНОМЁТ', en: 'MORTAR', cd: 1.0, fire: mortar },
+    { id: 'air', cat: 'heavy', ru: 'АВИАУДАР', en: 'AIRSTRIKE', cd: 2.2, fire: airstrike },
+    { id: 'ball', cat: 'melee', ru: 'ШАР-БАБА', en: 'WRECKING BALL', cd: 1.2, fire: wreckingBall },
+    { id: 'nuke', cat: 'heavy', ru: 'ЯДЕРНАЯ БОМБА', en: 'NUKE', cd: 6, max: 1, fire: nuke },
+    { id: 'lightning', cat: 'nature', ru: 'МОЛНИЯ', en: 'LIGHTNING', cd: 0.4, fire: lightning },
+    { id: 'acid', cat: 'nature', ru: 'КИСЛОТНЫЙ ДОЖДЬ', en: 'ACID RAIN', cd: 1.2, fire: acidRain },
+    { id: 'meteor', cat: 'nature', ru: 'МЕТЕОРИТ', en: 'METEOR', cd: 1.0, fire: meteor },
+    { id: 'tornado', cat: 'nature', ru: 'ТОРНАДО', en: 'TORNADO', cd: 2, max: 1, fire: tornado },
+    { id: 'quake', cat: 'nature', ru: 'ЗЕМЛЕТРЯСЕНИЕ', en: 'EARTHQUAKE', cd: 2, max: 1, fire: quake },
+    { id: 'laser', cat: 'scifi', ru: 'ОРБИТАЛЬНЫЙ ЛАЗЕР', en: 'ORBITAL LASER', tick: laserTick, stop() { if (Wp.beam) Wp.beam.dead = true; Wp.beam = null; } },
+    { id: 'hole', cat: 'scifi', ru: 'ЧЁРНАЯ ДЫРА', en: 'BLACK HOLE', cd: 2, max: 1, fire: blackHole },
+  ];
+  for (const w of LIST) w.cdLeft = 0;
+
+  // Weapon packs (js/weapons_*.js) add themselves here. A definition:
+  // { id, cat, ru, en, cd?, max?, fire(x,y)? | tick(x,y,dt)? + start()? + stop()?, loop?, icon?: [12 strings], iconPal?: {char: '#hex'} }
+  Wp.register = function (def) {
+    if (!def || !def.id || LIST.some(w => w.id === def.id)) return;
+    def.cdLeft = 0;
+    if (!def.cat) def.cat = 'fun';
+    if (def.icon) ICONS[def.id] = def.icon;
+    if (def.iconPal) ICON_PAL_EXTRA[def.id] = def.iconPal;
+    LIST.push(def);
+  };
+  Wp.inCat = function (cat) { return LIST.filter(w => w.cat === cat); };
+
+  // helpers for weapon packs
+  Wp.util = { add, count, origin, floorFor, shell, throwIt, boltPath, twW, molotovBurst, G };
 
   // ---------- input ----------
   Wp.select = function (i) {
     const prev = LIST[Wp.sel];
-    if (Wp.held && prev.stop) prev.stop();
+    if (Wp.held && prev && prev.stop) prev.stop();
     Wp.sel = clamp(i, 0, LIST.length - 1);
   };
+  Wp.selectId = function (id) { const i = LIST.findIndex(w => w.id === id); if (i >= 0) Wp.select(i); };
   Wp.press = function (x, y) {
     GW.sfx.ensure();
     const w = LIST[Wp.sel];
     Wp.held = true; Wp.mx = x; Wp.my = y;
-    if (w.tick) { if (w.start) w.start(); return; }
-    if (Wp.cd[Wp.sel] > 0) return;
+    if (w.tick) { if (w.start) w.start(x, y); return; }
+    if (w.cdLeft > 0) return;
     if (w.max && count(w.id) >= w.max) return;
-    w.fire(x, y);
-    Wp.cd[Wp.sel] = w.cd || 0;
+    try { w.fire(x, y); } catch (e) { console.error('weapon ' + w.id, e); }
+    w.cdLeft = w.cd || 0;
   };
   Wp.move = function (x, y) { Wp.mx = x; Wp.my = y; };
   Wp.release = function () {
@@ -654,10 +681,13 @@ var GW = window.GW || (window.GW = {});
   };
   Wp.busy = function () { return ents.length > 0 || Wp.held; };
 
-  // ---------- force fields (black hole, tornado) ----------
+  // ---------- force fields (black hole, tornado, or any entity with field()) ----------
+  // An entity's field(o, dt, mass) pushes o.vx/o.vy and returns 0 (outside), 1 (pulled) or 2 (swallowed).
+  // An entity's grab(s) returns true if a standing actor near it should be launched into the field.
   let fieldEnts = [];
   Wp.hasField = function () { return fieldEnts.length > 0; };
   function applyField(o, dt, mass, e) {
+    if (e.field) return e.field(o, dt, mass) || 0;
     if (e.k === 'hole') {
       const dx = e.x - o.x, dy = e.y - o.y;
       const d2 = dx * dx + dy * dy, d = Math.sqrt(d2) + 0.001;
@@ -691,16 +721,17 @@ var GW = window.GW || (window.GW = {});
     mass = mass === undefined ? 0.6 : mass;
     const isCar = !!s.spr;
     for (const e of fieldEnts) {
-      const dx = e.x - s.x, dy = (e.k === 'hole' ? e.y : s.y) - (s.y - 5);
-      const near = e.k === 'hole' ? Math.hypot(dx, dy) < e.range * 0.7 * (e.str || 0)
-        : Math.abs(s.x - e.x) < twW(0) + 8 && Math.abs(s.y - e.base) < 14 && e.t > 0.8 && e.t < e.life - 1;
+      let near;
+      if (e.grab) near = e.grab(s);
+      else if (e.k === 'hole') near = Math.hypot(e.x - s.x, e.y - (s.y - 5)) < e.range * 0.7 * (e.str || 0);
+      else if (e.k === 'tornado') near = Math.abs(s.x - e.x) < twW(0) + 8 && Math.abs(s.y - e.base) < 14 && e.t > 0.8 && e.t < e.life - 1;
       if (near && s.state !== 'fly') {
         if (isCar) { s.state = 'fly'; s.vx = 0; s.vy = -30; s.va = rnd(-3, 3); s.t = 0; }
         else GW.actors.launch(s, 0, -40, rnd(-10, 10));
       }
       if (s.state === 'fly') {
         const k = applyField(s, dt, mass, e);
-        if (k === 2 && e.k === 'hole') { if (!isCar) e.swallowed.push(s); return 'eaten'; }
+        if (k === 2) { if (!isCar && e.swallowed) e.swallowed.push(s); return 'eaten'; }
       }
     }
     return undefined;
@@ -708,33 +739,31 @@ var GW = window.GW || (window.GW = {});
 
   // ---------- frame ----------
   Wp.update = function (dt) {
-    for (let i = 0; i < Wp.cd.length; i++) if (Wp.cd[i] > 0) Wp.cd[i] -= dt;
+    for (const w of LIST) if (w.cdLeft > 0) w.cdLeft -= dt;
     const w = LIST[Wp.sel];
-    if (Wp.held && w.tick) w.tick(Wp.mx, Wp.my, dt);
-    fieldEnts = ents.filter(e => e.k === 'hole' || e.k === 'tornado');
+    if (Wp.held && w.tick) { try { w.tick(Wp.mx, Wp.my, dt); } catch (e) { console.error('weapon ' + w.id, e); Wp.held = false; } }
+    fieldEnts = ents.filter(e => e.k === 'hole' || e.k === 'tornado' || e.field);
     for (let i = ents.length - 1; i >= 0; i--) {
       const e = ents[i];
-      if (e.update(dt) === false) ents.splice(i, 1);
+      let alive;
+      try { alive = e.update(dt); } catch (err) { console.error('entity ' + (e.w || e.k), err); alive = false; }
+      if (alive === false) ents.splice(i, 1);
     }
-    let thermiteOn = false, rain = false, rumble = false, wind = false, laser = false;
+    const loops = { flame: false, laser: false, fizz: false, rain: false, rumble: false, wind: false };
     for (const e of ents) {
-      if (e.k === 'thermite') thermiteOn = true;
-      else if (e.k === 'cloud') rain = true;
-      else if (e.k === 'quake') rumble = true;
-      else if (e.k === 'tornado') { wind = true; rumble = true; }
-      else if (e.k === 'beam') laser = true;
+      if (e.k === 'thermite') loops.fizz = true;
+      else if (e.k === 'cloud') loops.rain = true;
+      else if (e.k === 'quake') loops.rumble = true;
+      else if (e.k === 'tornado') { loops.wind = true; loops.rumble = true; }
+      else if (e.k === 'beam') loops.laser = true;
+      if (e.loop && loops[e.loop] !== undefined) loops[e.loop] = true;
     }
-    const S = GW.sfx;
-    S.loop('flame', Wp.held && w.id === 'flamer', 'flame');
-    S.loop('laser', laser, 'laser');
-    S.loop('fizz', thermiteOn, 'fizz');
-    S.loop('rain', rain, 'rain');
-    S.loop('rumble', rumble, 'rumble');
-    S.loop('wind', wind, 'wind');
+    if (Wp.held && w.loop && loops[w.loop] !== undefined) loops[w.loop] = true;
+    for (const k in loops) GW.sfx.loop(k, loops[k], k);
   };
 
-  Wp.draw = function (ctx, t) { for (const e of ents) if (e.draw) e.draw(ctx, t); };
-  Wp.drawE = function (ctx, t) { for (const e of ents) if (e.drawE) e.drawE(ctx, t); };
+  Wp.draw = function (ctx, t) { for (const e of ents) if (e.draw) { try { e.draw(ctx, t); } catch (err) { e.draw = null; console.error(err); } } };
+  Wp.drawE = function (ctx, t) { for (const e of ents) if (e.drawE) { try { e.drawE(ctx, t); } catch (err) { e.drawE = null; console.error(err); } } };
 
   // ---------- 12x12 icons ----------
   const ICON_PAL = {
@@ -742,6 +771,7 @@ var GW = window.GW || (window.GW = {});
     b: '#9a6a35', n: '#5a3a1c', G: '#4caf50', D: '#2e6b2f', c: '#7fe8ff', C: '#2f86c8', p: '#b07aff', P: '#4b1a7a',
     s: '#d8dde3', e: '#8d929a', m: '#7a5a44', v: '#3e2a1e', B: '#3a5a7a',
   };
+  const ICON_PAL_EXTRA = {};
   const ICONS = {
     pistol: ['', '', '...kkkkkkkk.', '..kllllllllk', '..kgggggggk.', '..kgkkkkkk..', '..kgk.k.....', '..kgkkk.....', '.kggk.......', '.kggk.......', '.kkkk.......'],
     rifle: ['', '', '......k.....', 'nbkkkkkkkkkk', 'nbbkkkkbbbb.', 'nbb.kk.kbb..', 'nb..kkk.....', '....kkk.....', '.....kk.....', '......k.....'],
@@ -772,7 +802,7 @@ var GW = window.GW || (window.GW = {});
     const top = Math.floor((12 - rows.length) / 2);
     rows.forEach((row, j) => {
       for (let i = 0; i < Math.min(12, row.length); i++) {
-        const col = ICON_PAL[row[i]];
+        const col = (ICON_PAL_EXTRA[id] && ICON_PAL_EXTRA[id][row[i]]) || ICON_PAL[row[i]];
         if (!col) continue;
         c.x.fillStyle = col;
         c.x.fillRect(i, top + j, 1, 1);

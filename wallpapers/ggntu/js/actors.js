@@ -45,26 +45,34 @@ var GW = window.GW || (window.GW = {});
       : { H: pick(HAIR), S: pick(SKIN), T: pick(SHIRT), B: Math.random() < 0.75 ? pick(BAG) : null, P: pick(PANTS), F: '#151515', A: null, Q: '#0d0d10' };
     map.A = map.S;
     if (!female && !map.B) map.B = map.T;
-    const frames = framesFor(female ? FEMALE : MALE, female);
-    const c = U.mk(7 * 6, 11 * 4);
+    return buildSheet(framesFor(female ? FEMALE : MALE, female), map);
+  }
+  // frames: [stand, walkA, walkB, panicA, panicB, phone], each an array of 7-char rows (any height)
+  function buildSheet(frames, map) {
+    const fh = frames[0].length;
+    const c = U.mk(7 * 6, fh * 4);
     const ctx = c.x;
     for (let row = 0; row < 4; row++) {
       const flip = row % 2 === 1, charred = row >= 2;
       frames.forEach((fr, fi) => {
-        for (let y = 0; y < 11; y++) for (let x = 0; x < 7; x++) {
+        for (let y = 0; y < fh; y++) for (let x = 0; x < 7; x++) {
           const ch = fr[y][x];
-          if (ch === '.') continue;
+          if (ch === '.' || ch === undefined) continue;
           let col = map[ch];
           if (!col) continue;
           if (charred) col = ch === 'S' || ch === 'A' ? '#3a3330' : '#1f1d1c';
           ctx.fillStyle = col;
-          ctx.fillRect(fi * 7 + (flip ? 6 - x : x), row * 11 + y, 1, 1);
+          ctx.fillRect(fi * 7 + (flip ? 6 - x : x), row * fh + y, 1, 1);
         }
-        if (charred) { ctx.fillStyle = '#ffffff'; ctx.fillRect(fi * 7 + (flip ? 1 : 5), row * 11 + 2, 1, 1); }
+        if (charred) { ctx.fillStyle = '#ffffff'; ctx.fillRect(fi * 7 + (flip ? 1 : 5), row * fh + 2, 1, 1); }
       });
     }
+    c.c.fh = fh;
     return c.c;
   }
+  A.buildSheet = buildSheet;
+  A.withRows = withRows;
+  A.MALE = MALE;
 
   // ---------- cars ----------
   const CAR_COLS = ['#ecebe7', '#ecebe7', '#1c1d20', '#1c1d20', '#a9aeb4', '#4b4f55', '#6e1e28', '#2f4a3a', '#e8c547', '#ecebe7'];
@@ -101,14 +109,32 @@ var GW = window.GW || (window.GW = {});
   }
 
   // ---------- props ----------
-  function treeSprite(burned) {
+  const TREE_COLS = {
+    summer: ['#3d7a2e', '#5a9a40', '#2c5a22'], spring: ['#4f9a3a', '#f2b8d0', '#3a7a2c'],
+    autumn: ['#c9772a', '#e8b33a', '#9a4a22'], burned: ['#2a2420', '#3c332c', '#1a1614'],
+  };
+  function treeSprite(burned, season) {
     const p = U.painter(13, 16);
-    const c0 = U.hex32(burned ? '#2a2420' : '#3d7a2e'), c1 = U.hex32(burned ? '#3c332c' : '#5a9a40'), c2 = U.hex32(burned ? '#1a1614' : '#2c5a22');
+    const key = burned ? 'burned' : season || 'summer';
+    if (key === 'winter') {
+      // bare branches with snow
+      const br = U.hex32('#4a3424'), sn = U.hex32('#f4f8fb');
+      const lines = [[6, 15, 6, 4], [6, 9, 2, 4], [6, 8, 10, 3], [6, 6, 4, 1], [6, 6, 9, 1], [3, 6, 1, 3], [9, 5, 12, 5]];
+      for (const [x0, y0, x1, y1] of lines) {
+        const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+        for (let i = 0; i <= n; i++) { const x = Math.round(x0 + (x1 - x0) * i / n), y = Math.round(y0 + (y1 - y0) * i / n); p.set(x, y, br); if (y > 0 && U.hash2(x, y) < 0.5) p.set(x, y - 1, sn); }
+      }
+      const c = U.mk(13, 16); c.x.putImageData(p.img, 0, 0); return c.c;
+    }
+    const tc = TREE_COLS[key];
+    const c0 = U.hex32(tc[0]), c1 = U.hex32(tc[1]), c2 = U.hex32(tc[2]);
     for (let y = 0; y < 12; y++) for (let x = 0; x < 13; x++) {
       const dx = x - 6, dy = (y - 6) * 1.1;
       if (dx * dx + dy * dy <= 36 - (U.hash2(x, y) < 0.2 ? 6 : 0)) {
         if (burned && U.hash2(x + 3, y) < 0.45) continue;
-        p.set(x, y, dy < -1 && dx < 1 ? c1 : dy > 2 || dx > 3 ? c2 : c0);
+        let c = dy < -1 && dx < 1 ? c1 : dy > 2 || dx > 3 ? c2 : c0;
+        if (key === 'spring') c = U.hash2(x * 5, y * 3) < 0.35 ? c1 : (dy > 2 || dx > 3 ? c2 : c0);
+        p.set(x, y, c);
       }
     }
     for (let y = 10; y < 16; y++) { p.set(6, y, U.hex32(burned ? '#141210' : '#5a3a22')); p.set(7, y, U.hex32(burned ? '#0e0c0b' : '#432a18')); }
@@ -118,7 +144,8 @@ var GW = window.GW || (window.GW = {});
   A.init = function () {
     L = GW.world.L;
     A.students = []; A.cars = []; A.props = [];
-    A.treeImg = treeSprite(false); A.treeBurn = treeSprite(true);
+    A.treeImgs = {}; for (const s of ['summer', 'spring', 'autumn', 'winter']) A.treeImgs[s] = treeSprite(false, s);
+    A.treeImg = A.treeImgs.summer; A.treeBurn = treeSprite(true);
     const b = L.b;
     for (let x = 14; x < L.playW + 30; x += 44 + ((x * 7) % 9)) {
       if (Math.abs(x - b.cx) < 34) continue;
@@ -128,9 +155,12 @@ var GW = window.GW || (window.GW = {});
       if (Math.abs(x - b.cx) < 24) continue;
       A.props.push({ k: 'lamp', x, y: L.gy + 21 });
     }
-    const pjx = clamp(b.bx0 + 52, 30, L.playW - 40);
-    A.props = A.props.filter(p => Math.abs(p.x - pjx) > 18);
-    A.props.push({ k: 'pump', x: pjx, y: L.gy + 26, ph: 0, broken: false });
+    const sp = (GW.world.scene && GW.world.scene.props) || {};
+    if (sp.pump) {
+      const pjx = clamp(b.bx0 + 52, 30, L.playW - 40);
+      A.props = A.props.filter(p => Math.abs(p.x - pjx) > 18);
+      A.props.push({ k: 'pump', x: pjx, y: L.gy + 26, ph: 0, broken: false });
+    }
     // initial crowd so the plaza is not empty at start
     const n = Math.round(7 * A.density);
     for (let i = 0; i < n; i++) { const s = spawnWalker(); if (s) s.x = rnd(10, L.playW - 10); }
@@ -160,6 +190,7 @@ var GW = window.GW || (window.GW = {});
       female, sheet: makeSheet(female), sp: rnd(16, 24), state: 'walk', t: 0, anim: rnd(0, 1),
       x: 0, y: 0, ly: rnd(L.laneTop, L.laneBot), dir: 1, alpha: 1, ang: 0, va: 0, vx: 0, vy: 0,
       charred: 0, bubble: 0, bubbleCh: '!', goal: 'pass', idleIn: rnd(4, 14),
+      umb: Math.random() < 0.6 ? pick(['#1d2030', '#8a2f2f', '#2f5c8a', '#3c6e47', '#6b4a8a', '#c9a227']) : null,
     };
   }
   function doorBlocked() {
@@ -210,16 +241,19 @@ var GW = window.GW || (window.GW = {});
   // ---------- reactions ----------
   function launch(s, vx, vy, va) {
     if (s.state === 'enter' || s.state === 'inhole') return;
+    if (s.ch && s.ch.heavy) { vx *= 0.45; vy *= 0.45; }
     s.state = 'fly'; s.vx = vx; s.vy = vy; s.va = va === undefined ? rnd(-12, 12) : va; s.t = 0;
+    s.t0 = Math.hypot(vx, vy);
     s.alpha = 1;
     if (Math.random() < 0.6) { s.bubble = 1; s.bubbleCh = '!'; }
   }
   A.launch = launch;
   function flee(s, fromX) {
     if (s.state === 'fly' || s.state === 'down' || s.state === 'inhole' || s.state === 'enter') return;
+    if (s.ch && s.ch.noFlee) { if (GW.chars) GW.chars.react(s, fromX); return; }
     s.state = 'flee';
     s.dir = s.x < fromX ? -1 : 1;
-    s.sp = rnd(52, 72);
+    s.sp = s.ch && s.ch.fast ? 170 : rnd(52, 72);
     if (Math.random() < 0.5) { s.bubble = 1; s.bubbleCh = '!'; }
   }
   A.flee = flee;
@@ -235,6 +269,7 @@ var GW = window.GW || (window.GW = {});
         if (f < 25 && s.state !== 'fly') { flee(s, x); continue; }
         launch(s, dx / d * f + rnd(-20, 20), -Math.abs(f) * rnd(0.45, 0.85) + Math.min(0, dy / d * f * 0.3) - 30, rnd(-14, 14));
       } else if (!o.noPanic) {
+        if (s.ch && GW.chars) GW.chars.nearBlast(s, x, y, power, o);
         if (d < r * 4 + 60) flee(s, x);
         else if ((s.state === 'walk' || s.state === 'idle') && Math.random() < 0.4) { s.state = 'phone'; s.phoneLeft = rnd(2.5, 5); s.dir = s.x < x ? 1 : -1; }
       }
@@ -256,6 +291,35 @@ var GW = window.GW || (window.GW = {});
     }
   };
 
+  // shots nearby: people within earshot duck, then run away from the shooting
+  A.gunfire = function (x, y) {
+    for (const s of A.students) {
+      if (s.state !== 'walk' && s.state !== 'idle' && s.state !== 'phone' && s.state !== 'approach') continue;
+      if (Math.abs(s.x - x) > 110) continue;
+      if (s.ch && s.ch.noFlee) { if (GW.chars) GW.chars.react(s, x); continue; }
+      s.state = 'cover'; s.coverT = rnd(0.8, 2.2); s.coverFrom = x;
+      if (Math.random() < 0.3) { s.bubble = 0.8; s.bubbleCh = '!'; }
+    }
+    for (const c of A.cars) {
+      if (c.state !== 'drive' || c.burning) continue;
+      if (Math.abs(c.x - x) < 6 && Math.abs(c.y - 4 - y) < 6) {
+        c.hp = (c.hp === undefined ? 8 : c.hp) - 1;
+        for (let i = 0; i < 4; i++) GW.fx.spark(x, y, rnd(-70, 70), rnd(-90, 0), rnd(0.1, 0.3));
+        if (c.hp <= 0) { c.burning = true; c.cur = 0; c.burnT = 0; ejectDriver(c); }
+      }
+    }
+  };
+  function ejectDriver(c) {
+    if (c.ejected) return;
+    c.ejected = true;
+    const s = baseStudent();
+    s.x = c.x; s.y = c.y; s.ly = c.y; s.state = 'flee'; s.sp = rnd(55, 75);
+    s.dir = Math.random() < 0.5 ? -1 : 1; s.bubble = 1; s.bubbleCh = '!';
+    A.students.push(s);
+  }
+  A.ejectDriver = ejectDriver;
+  A.baseStudent = baseStudent;
+
   A.touch = function (x, y, r, kind) {
     for (const s of A.students) {
       if (s.state === 'inhole' || s.state === 'enter') continue;
@@ -263,7 +327,11 @@ var GW = window.GW || (window.GW = {});
       if (kind === 'burn') { if (s.charred <= 0) { s.charred = 4; flee(s, x); s.bubble = 1; s.bubbleCh = '!'; } }
       else if (kind === 'zap') { s.charred = 4; launch(s, rnd(-60, 60), rnd(-120, -60)); GW.fx.smoke(s.x, s.y - 10, 'smoke', 2); }
       else if (kind === 'acid') { if (s.state === 'walk' || s.state === 'idle' || s.state === 'phone') flee(s, x + rnd(-10, 10)); }
+      else if (kind === 'freeze') { s.frozen = 4; }
+      else if (kind === 'slow') { s.slow = 6; if (s.state === 'walk' || s.state === 'idle') flee(s, x); }
+      else if (kind === 'stun') { launch(s, rnd(-30, 30), rnd(-90, -50), rnd(-6, 6)); }
     }
+    if (kind === 'freeze') for (const c of A.cars) if (Math.abs(c.x - x) < r + c.spr.w / 2 && Math.abs(c.y - 4 - y) < r + 6) { c.frozen = 4; c.cur = 0; }
   };
 
   A.scorchProps = function (x, y, r) {
@@ -303,6 +371,8 @@ var GW = window.GW || (window.GW = {});
       s.t += dt; s.anim += dt;
       if (s.charred > 0) s.charred -= dt;
       if (s.bubble > 0) s.bubble -= dt;
+      if (s.slow > 0) s.slow -= dt;
+      if (s.frozen > 0) { s.frozen -= dt; if (s.state !== 'fly') continue; }
       let remove = false;
       if (field && s.state !== 'enter') {
         const r = GW.weapons.attractActor(s, dt);
@@ -310,7 +380,7 @@ var GW = window.GW || (window.GW = {});
       }
       switch (s.state) {
         case 'walk': {
-          s.x += s.dir * s.sp * dt;
+          s.x += s.dir * s.sp * dt * (s.slow > 0 ? 0.35 : 1) * (GW.weather && GW.weather.rain > 0.3 ? 1.25 : 1);
           s.y += (s.ly - s.y) * Math.min(1, dt * 3);
           if (s.goal === 'enter') {
             if (blocked) { s.goal = 'pass'; s.bubble = 1.5; s.bubbleCh = '?'; if (Math.random() < 0.5) s.dir *= -1; }
@@ -348,7 +418,7 @@ var GW = window.GW || (window.GW = {});
           if (s.phoneLeft <= 0) { s.state = 'walk'; s.goal = 'pass'; }
           break;
         case 'flee':
-          s.x += s.dir * s.sp * dt;
+          s.x += s.dir * s.sp * dt * (s.slow > 0 ? 0.35 : 1);
           s.y += (s.ly - s.y) * Math.min(1, dt * 3);
           if (s.x < -12 || s.x > L.playW + 14) remove = true;
           break;
@@ -357,7 +427,15 @@ var GW = window.GW || (window.GW = {});
           s.x += s.vx * dt; s.y += s.vy * dt; s.ang += s.va * dt;
           if (s.y >= s.ly && s.vy > 0) {
             s.y = s.ly; s.vy *= -0.32; s.vx *= 0.55; s.va *= 0.4;
-            if (Math.abs(s.vy) < 35) { s.state = 'down'; s.t = 0; s.downFor = rnd(1.4, 2.8); s.side = Math.random() < 0.5 ? -1 : 1; }
+            if (Math.abs(s.vy) < 35) {
+              if (s.ch && s.ch.chad) { s.state = 'walk'; s.ang = 0; s.vx = 0; if (GW.chars) GW.chars.say(s, 'land'); }
+              else {
+                s.state = 'down'; s.t = 0; s.side = Math.random() < 0.5 ? -1 : 1;
+                // hard landings knock people out for a while; someone may come to help
+                s.downFor = s.t0 > 260 && Math.random() < 0.6 ? rnd(5, 10) : rnd(1.4, 2.8);
+                s.helped = false;
+              }
+            }
           }
           if (s.x < -40 || s.x > L.W + 40 || s.y > L.H + 30 || s.y < -400) remove = true;
           break;
@@ -366,7 +444,25 @@ var GW = window.GW || (window.GW = {});
           if (s.t > s.downFor) { s.state = 'flee'; s.ang = 0; s.sp = rnd(45, 65); s.dir = Math.random() < 0.5 ? -1 : 1; s.bubble = 0.8; s.bubbleCh = '!'; }
           break;
         case 'inhole':
+        case 'carried':
           break;
+        case 'cover':
+          s.coverT -= dt;
+          if (s.coverT <= 0) { s.state = 'walk'; flee(s, s.coverFrom); }
+          break;
+        case 'help': {
+          const v = s.target;
+          if (!v || v.state !== 'down') { s.state = 'walk'; break; }
+          const dx = v.x - s.x;
+          if (Math.abs(dx) > 5) { s.dir = dx > 0 ? 1 : -1; s.x += s.dir * 30 * dt; s.y += (v.y - s.y) * Math.min(1, dt * 3); }
+          else { s.helpT = (s.helpT || 0) + dt; if (s.helpT > 1.4) { v.downFor = v.t + 0.2; v.helped = true; s.state = 'walk'; s.goal = 'pass'; } }
+          break;
+        }
+      }
+      // a passer-by helps somebody who is knocked out
+      if (s.state === 'walk' && !s.ch && Math.random() < dt * 0.6) {
+        const v = arr.find(o => o.state === 'down' && !o.helped && o.downFor > 4 && !o.helper && Math.abs(o.x - s.x) < 80);
+        if (v) { v.helper = s; s.state = 'help'; s.target = v; s.helpT = 0; }
       }
       if (remove) { arr[i] = arr[arr.length - 1]; arr.pop(); }
     }
@@ -381,6 +477,7 @@ var GW = window.GW || (window.GW = {});
         if (r === 'eaten') { c.state = 'gone'; }
       }
       if (c.state === 'gone') { cars.splice(i, 1); continue; }
+      if (c.frozen > 0) { c.frozen -= dt; if (c.state === 'drive') continue; }
       if (c.state === 'drive') {
         let ahead = 1e9;
         for (const o of cars) {
@@ -399,17 +496,31 @@ var GW = window.GW || (window.GW = {});
         const ground = c.lane === 0 ? L.carLaneFar : L.carLaneNear;
         if (c.y >= ground && c.vy > 0) {
           c.y = ground; c.vy *= -0.25; c.vx *= 0.5; c.va *= 0.5;
-          if (Math.abs(c.vy) < 30) { c.state = 'wreck'; c.t = 0; c.ang = Math.round(c.ang / Math.PI) * Math.PI; GW.sfx.thud(c.x); }
+          if (Math.abs(c.vy) < 30) {
+            c.state = 'wreck'; c.t = 0; c.ang = Math.round(c.ang / Math.PI) * Math.PI; GW.sfx.thud(c.x);
+            if (Math.abs(c.ang) < 0.1) ejectDriver(c);
+            for (const o of cars) if (o !== c && o.state === 'drive' && o.lane === c.lane && Math.abs(o.x - c.x) < (o.spr.w + c.spr.w) / 2) { o.state = 'wreck'; o.t = 0; o.burning = Math.random() < 0.5; ejectDriver(o); GW.sfx.crumble(o.x, 200); }
+          }
         }
         if (c.x < -60 || c.x > L.W + 60 || c.y > L.H + 40) { cars.splice(i, 1); continue; }
+      } else if (c.state === 'drive' && c.burning) {
+        c.cur = 0; c.burnT = (c.burnT || 0) + dt;
+        if (Math.random() < dt * 25) GW.fx.fire(c.x + rnd(-5, 5), c.y - 6 + rnd(-2, 2), rnd(-4, 4), rnd(-25, -10), rnd(0.3, 0.6), 1);
+        if (Math.random() < dt * 5) GW.fx.smoke(c.x + rnd(-4, 4), c.y - 8, 'dark', 2);
+        if (c.burnT > 5) { GW.fx.explode(c.x, c.y - 4, 8, { sound: true, crater: 0.6 }); c.state = 'wreck'; c.t = 0; c.exploded = true; c.vy = -60; }
       } else if (c.state === 'wreck') {
+        if (c.burning && !c.exploded) { c.burnT = (c.burnT || 0) + dt; if (c.burnT > 6) { c.exploded = true; GW.fx.explode(c.x, c.y - 4, 8, { crater: 0.6 }); } }
         if (Math.random() < dt * 4) GW.fx.smoke(c.x + rnd(-4, 4), c.y - 6, 'dark', 2);
         if (c.burning && Math.random() < dt * 25) GW.fx.fire(c.x + rnd(-5, 5), c.y - 5 + rnd(-2, 2), rnd(-4, 4), rnd(-25, -10), rnd(0.3, 0.6), 1);
-        if (c.t > 12) { c.fade = (c.fade || 1) - dt * 0.8; if (c.fade <= 0) { cars.splice(i, 1); continue; } }
+        if (c.t > 14) { c.fade = (c.fade || 1) - dt * 0.8; if (c.fade <= 0) { cars.splice(i, 1); continue; } }
       }
     }
 
     for (const p of A.props) if (p.k === 'pump' && !p.broken) p.ph += dt * 1.6;
+    if (A.season === 'autumn' && Math.random() < dt * 0.8) {
+      const trees = A.props.filter(p => p.k === 'tree' && !p.burned);
+      if (trees.length) { const tr = pick(trees); GW.fx.leaf(tr.x + rnd(-5, 5), tr.y - 12 + rnd(-3, 3), 'autumn'); }
+    }
   };
 
   // ---------- drawing ----------
@@ -453,14 +564,16 @@ var GW = window.GW || (window.GW = {});
     if (s.state === 'walk' || s.state === 'approach' || s.state === 'exit') f = ((s.anim * (s.sp / 5)) | 0) % 2 ? 1 : 2;
     else if (s.state === 'flee') f = ((s.anim * 10) | 0) % 2 ? 3 : 4;
     else if (s.state === 'phone') f = 5;
+    else if (s.state === 'help') f = Math.abs((s.target ? s.target.x : s.x) - s.x) > 5 ? (((s.anim * 6) | 0) % 2 ? 1 : 2) : 5;
     else if (s.state === 'fly') f = 3;
-    const sx = f * 7, sy = row * 11;
+    const fh = s.sheet.fh || 11;
+    const sx = f * 7, sy = row * fh;
     if (s.alpha < 1) ctx.globalAlpha = Math.max(0, s.alpha);
     if (s.state === 'fly' || s.state === 'down') {
       ctx.save();
       if (s.state === 'down') { ctx.translate(Math.round(s.x), Math.round(s.y) - 3); ctx.rotate(s.side * Math.PI / 2); }
       else { ctx.translate(Math.round(s.x), Math.round(s.y) - 5); ctx.rotate(s.ang); }
-      ctx.drawImage(s.sheet, sx, sy, 7, 11, -4, -5, 7, 11);
+      ctx.drawImage(s.sheet, sx, sy, 7, fh, -4, -Math.round(fh / 2), 7, fh);
       ctx.restore();
       if (s.state === 'down') {
         ctx.fillStyle = '#ffe14a';
@@ -469,10 +582,30 @@ var GW = window.GW || (window.GW = {});
           ctx.fillRect(Math.round(s.x + s.side * 4 + Math.cos(a) * 3), Math.round(s.y - 6 + Math.sin(a) * 1.2), 1, 1);
         }
       }
+    } else if (s.state === 'cover') {
+      ctx.drawImage(s.sheet, 0, sy, 7, fh, Math.round(s.x) - 3, Math.round(s.y) - Math.round(fh * 0.6) + 1, 7, Math.round(fh * 0.6));
     } else {
-      ctx.drawImage(s.sheet, sx, sy, 7, 11, Math.round(s.x) - 3, Math.round(s.y) - 10, 7, 11);
+      ctx.drawImage(s.sheet, sx, sy, 7, fh, Math.round(s.x) - 3, Math.round(s.y) - fh + 1, 7, fh);
+      if (s.ch && GW.chars) GW.chars.drawItem(ctx, s, t);
     }
     ctx.globalAlpha = 1;
+    const Wx = GW.weather;
+    if (s.umb && Wx && Wx.rain > 0.3 && (s.state === 'walk' || s.state === 'idle' || s.state === 'approach' || s.state === 'exit' || s.state === 'phone')) {
+      const ux = Math.round(s.x) + (s.dir > 0 ? 1 : -1), uy = Math.round(s.y) - 14;
+      ctx.fillStyle = s.umb;
+      ctx.fillRect(ux - 1, uy, 3, 1); ctx.fillRect(ux - 3, uy + 1, 7, 1); ctx.fillRect(ux - 4, uy + 2, 9, 1);
+      ctx.fillStyle = '#2a2a2a'; ctx.fillRect(ux, uy + 3, 1, 3);
+    }
+    if (s.frozen > 0 && s.state !== 'fly' && s.state !== 'down') {
+      ctx.globalAlpha = 0.55; ctx.fillStyle = '#bfefff';
+      ctx.fillRect(Math.round(s.x) - 4, Math.round(s.y) - 11, 9, 12);
+      ctx.globalAlpha = 1; ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(s.x) - 4, Math.round(s.y) - 11, 9, 1); ctx.fillRect(Math.round(s.x) - 4, Math.round(s.y) - 11, 1, 12);
+    }
+    if (s.slow > 0 && s.state !== 'fly') {
+      ctx.fillStyle = '#f4fbff';
+      for (let k = 0; k < 3; k++) ctx.fillRect(Math.round(s.x) - 2 + k * 2, Math.round(s.y) - 12 - ((t * 6 + k * 3) % 4 | 0), 1, 1);
+    }
     if (s.bubble > 0 && s.state !== 'enter') {
       const bx = Math.round(s.x) - 1, by = Math.round(s.y) - (s.state === 'down' ? 12 : 18);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(bx - 1, by, 5, 7); ctx.fillRect(bx, by + 7, 1, 1);
@@ -488,6 +621,7 @@ var GW = window.GW || (window.GW = {});
     if (c.fade !== undefined) ctx.globalAlpha = Math.max(0, c.fade);
     if (c.state === 'drive') {
       ctx.drawImage(c.spr.c, sx, 0, w, h, Math.round(c.x - w / 2), Math.round(c.y - h + 1), w, h);
+      if (c.frozen > 0) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#bfefff'; ctx.fillRect(Math.round(c.x - w / 2), Math.round(c.y - h + 1), w, h); ctx.globalAlpha = 1; }
     } else {
       ctx.save();
       ctx.translate(Math.round(c.x), Math.round(c.y - h / 2));
@@ -503,7 +637,7 @@ var GW = window.GW || (window.GW = {});
   function drawProp(ctx, p, t) {
     if (p.k === 'tree') {
       const sway = p.burned ? 0 : Math.round(Math.sin(t * 0.9 + p.ph) * 0.6);
-      ctx.drawImage(p.burned ? A.treeBurn : A.treeImg, Math.round(p.x) - 6 + sway, Math.round(p.y) - 15);
+      ctx.drawImage(p.burned ? A.treeBurn : (A.treeImgs[A.season] || A.treeImg), Math.round(p.x) - 6 + sway, Math.round(p.y) - 15);
     } else if (p.k === 'lamp') {
       ctx.fillStyle = '#4b4e55'; ctx.fillRect(p.x, p.y - 18, 1, 18);
       ctx.fillRect(p.x - 2, p.y - 18, 5, 1);

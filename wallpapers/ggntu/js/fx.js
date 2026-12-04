@@ -39,7 +39,7 @@ var GW = window.GW || (window.GW = {});
   fx.flame = function (x, y, vx, vy) { const life = rnd(0.35, 0.6); add({ t: FLAME, x, y, vx, vy, life, max: life }); };
   fx.acid = function (x, y, vx, vy, floorY) { add({ t: ACID, x, y, vx, vy, life: 4, f: floorY }); };
   fx.ash = function (x, y) { add({ t: ASH, x, y, vx: rnd(-6, 6), vy: rnd(6, 14), life: rnd(5, 9), p: rnd(0, 6), f: rnd(GW.world.L.gy + 1, GW.world.L.H - 2), col: Math.random() < 0.5 ? '#8a8580' : '#a39d96' }); };
-  fx.leaf = function (x, y, burned) { add({ t: LEAF, x, y, vx: rnd(-30, 30), vy: rnd(-60, -10), life: rnd(2, 4), p: rnd(0, 6), col: burned ? '#3a2a1e' : (Math.random() < 0.5 ? '#4f8a3b' : '#6aa64a') }); };
+  fx.leaf = function (x, y, burned) { add({ t: LEAF, x, y, vx: rnd(-30, 30), vy: rnd(-60, -10), life: rnd(2, 4), p: rnd(0, 6), col: burned === 'autumn' ? ['#d9822b', '#e0b03a', '#b5452a', '#c96a2a'][(Math.random() * 4) | 0] : burned ? '#3a2a1e' : (Math.random() < 0.5 ? '#4f8a3b' : '#6aa64a') }); };
   fx.drop = function (x, y, vx, vy, col) { add({ t: DROP, x, y, vx, vy, life: 0.6, col }); };
 
   fx.light = function (x, y, r, rgb, a, life) { lights.push({ x, y, r, rgb, a, life: life || 0.25, max: life || 0.25 }); };
@@ -86,6 +86,7 @@ var GW = window.GW || (window.GW = {});
     fx.ring(x, y, r * 2.4, 90 + r * 10);
     fx.addShake(o.shake === undefined ? Math.min(9, r * 0.32) : o.shake);
     if (o.sound !== false) GW.sfx.boom(x, r);
+    if (GW.services) GW.services.alarm(x, r);
     if (GW.actors) {
       GW.actors.blast(x, y, r * 3.3 + 6, 110 + r * 15);
       GW.actors.scorchProps(x, y, r * 1.6);
@@ -115,6 +116,7 @@ var GW = window.GW || (window.GW = {});
       for (let i = 0; i < 2; i++) fx.spark(x, y, rnd(-40, 40), rnd(-40, 40), rnd(0.05, 0.15));
     }
     if (GW.actors) GW.actors.blast(x, y, 5, 120, { soft: true, noPanic: true });
+    if (GW.actors && GW.actors.gunfire) GW.actors.gunfire(x, y);
   };
 
   const FIRE_COLS = ['#7a2316', '#c2381b', '#ff7b1c', '#ffc23d', '#fff3b0'];

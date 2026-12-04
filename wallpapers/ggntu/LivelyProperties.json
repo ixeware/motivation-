@@ -1,13 +1,133 @@
 {
-  "lang": { "type": "dropdown", "value": 0, "text": "Язык меню / Menu language", "items": ["Русский", "English"] },
-  "timeMode": { "type": "dropdown", "value": 0, "text": "Время суток", "items": ["По часам компьютера", "Утро", "День", "Закат", "Ночь", "Быстрый цикл (4 мин)"] },
-  "students": { "type": "slider", "value": 50, "text": "Студенты", "min": 0, "max": 100, "step": 1 },
-  "cars": { "type": "checkbox", "value": true, "text": "Машины на дороге" },
-  "autoRebuild": { "type": "checkbox", "value": true, "text": "Корпус восстанавливается сам" },
-  "rebuildDelay": { "type": "slider", "value": 30, "text": "Восстановление через, сек", "min": 5, "max": 180, "step": 5 },
-  "rebuildNow": { "type": "button", "value": "Восстановить", "text": "Восстановить сейчас" },
-  "volume": { "type": "slider", "value": 50, "text": "Громкость", "min": 0, "max": 100, "step": 1 },
-  "pixelSize": { "type": "dropdown", "value": 0, "text": "Размер пикселя", "items": ["Авто", "2", "3", "4", "5", "6"] },
-  "showMenu": { "type": "checkbox", "value": true, "text": "Показывать меню оружия" },
-  "fps": { "type": "dropdown", "value": 0, "text": "Частота кадров", "items": ["60", "30 (экономия)"] }
+  "lang": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Язык меню / Menu language",
+    "items": [
+      "Русский",
+      "English"
+    ]
+  },
+  "location": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Локация",
+    "items": [
+      "ГГНТУ",
+      "Грозный-Сити",
+      "ЖК «Шайба» (Лорсанова 14)",
+      "По очереди (каждые 10 мин)"
+    ]
+  },
+  "timeMode": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Время суток",
+    "items": [
+      "По часам компьютера",
+      "Утро",
+      "День",
+      "Закат",
+      "Ночь",
+      "Быстрый цикл (4 мин)"
+    ]
+  },
+  "season": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Сезон",
+    "items": [
+      "По дате",
+      "Зима",
+      "Весна",
+      "Лето",
+      "Осень"
+    ]
+  },
+  "weather": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Погода",
+    "items": [
+      "Меняется сама",
+      "Ясно",
+      "Облачно",
+      "Дождь",
+      "Гроза",
+      "Снег",
+      "Туман",
+      "Метель"
+    ]
+  },
+  "students": {
+    "type": "slider",
+    "value": 50,
+    "text": "Студенты",
+    "min": 0,
+    "max": 100,
+    "step": 1
+  },
+  "cars": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Машины на дороге"
+  },
+  "crew": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Пацаны из «Атаги против Курчалоя»"
+  },
+  "autoRebuild": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Корпус восстанавливается сам"
+  },
+  "rebuildDelay": {
+    "type": "slider",
+    "value": 30,
+    "text": "Восстановление через, сек",
+    "min": 5,
+    "max": 180,
+    "step": 5
+  },
+  "rebuildNow": {
+    "type": "button",
+    "value": "Восстановить",
+    "text": "Восстановить сейчас"
+  },
+  "volume": {
+    "type": "slider",
+    "value": 50,
+    "text": "Громкость",
+    "min": 0,
+    "max": 100,
+    "step": 1
+  },
+  "pixelSize": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Размер пикселя",
+    "items": [
+      "Авто",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+    ]
+  },
+  "showMenu": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Показывать меню оружия"
+  },
+  "fps": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "Частота кадров",
+    "items": [
+      "60",
+      "30 (экономия)"
+    ]
+  }
 }

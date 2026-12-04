@@ -129,6 +129,8 @@ var GW = window.GW || (window.GW = {});
       if (m) Object.keys(loops).forEach(k => setLoop(k, false));
     },
     get muted() { return muted; },
+    // raw synth for weapon packs: noise({type,f0,f1,q,dur,gain,a,pan,delay}), tone({type,f0,f1,dur,gain,a,pan,delay}); pan from x via panOf(x)
+    noise, tone, panOf,
     loop: setLoop,
     click() { tone({ type: 'square', f0: 900, f1: 1300, dur: 0.04, gain: 0.05 }); },
     shot(x, heavy) {
