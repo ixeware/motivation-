@@ -200,6 +200,13 @@ var GW = window.GW || (window.GW = {});
     if (bubbles.length >= 3) bubbles.shift();
     bubbles.push({ s, text, t: dur || 3.6, red: text === 'Н' });
   };
+  // speech bubble over any object with x, y (cars, units): { x, y, fh }
+  C.sayAt = function (obj, text, dur) {
+    bubbles = bubbles.filter(b => b.s !== obj);
+    if (bubbles.length >= 4) bubbles.shift();
+    if (!obj.sheet) obj.sheet = { fh: obj.fh || 8 };
+    bubbles.push({ s: obj, text, t: dur || 3, free: true });
+  };
   C.say = function (s, kind) {
     const L = LINES[s.ch.key];
     const arr = (L && (L[kind] || L.idle)) || null;
@@ -310,7 +317,7 @@ var GW = window.GW || (window.GW = {});
     const A = GW.actors, L = GW.world.L;
     if (!A || !L) return;
     for (const b of bubbles) b.t -= dt;
-    bubbles = bubbles.filter(b => b.t > 0 && b.s.state !== 'inhole' && A.students.includes(b.s));
+    bubbles = bubbles.filter(b => b.t > 0 && (b.free ? !b.s.dead : (b.s.state !== 'inhole' && A.students.includes(b.s))));
     const here = present();
     if (!C.enabled) return;
     // arrivals

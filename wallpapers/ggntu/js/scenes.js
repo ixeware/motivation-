@@ -789,4 +789,6 @@ var GW = window.GW || (window.GW = {});
       }
     }
   };
+  // building helpers for other scene files (scenes_extra.js)
+  GW.sceneKit = { painterOps, gcTower, block, shaiba, litPick, LIT };
 })();

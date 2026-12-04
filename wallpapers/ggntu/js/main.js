@@ -46,24 +46,32 @@ var GW = window.GW || (window.GW = {});
     if (GW.weather) GW.weather.init();
     if (GW.chars) GW.chars.init();
     if (GW.services) GW.services.init();
+    // scenes may place interactive objects (persistent entities) after everything else exists
+    if (GW.world.scene.setup) { try { GW.world.scene.setup(GW.world.L); } catch (e) { console.error('scene setup', e); } }
+    if (GW.onSceneReady) GW.onSceneReady.forEach(f => { try { f(GW.world.scene); } catch (e) { console.error(e); } });
     front = U.mk(W, H);
     lightTmp = U.mk(W, H);
     ready = true;
   }
 
+  GW.onSceneReady = [];
   GW.setScene = function (id) {
     if (!GW.scenes[id]) return;
+    if (id !== cfg.scene) GW.prevScene = cfg.scene;
     cfg.scene = id;
     try { localStorage.setItem('ggntu-scene', id); } catch (e) { /* storage unavailable */ }
     resize();
   };
   GW.nextScene = function () {
-    const ids = Object.keys(GW.scenes);
+    const ids = Object.keys(GW.scenes).filter(k => !GW.scenes[k].indoor);
     GW.setScene(ids[(ids.indexOf(cfg.scene) + 1) % ids.length]);
   };
   let sceneT = 0;
 
-  function hourNow() {
+  // GW.timeOffset (hours) lets effects push the clock forward (time acceleration)
+  GW.timeOffset = 0;
+  function hourNow() { return (((baseHour() + GW.timeOffset) % 24) + 24) % 24; }
+  function baseHour() {
     if (forcedHour !== null && !isNaN(forcedHour)) return forcedHour;
     switch (cfg.timeMode) {
       case 1: return 8.2;
@@ -128,7 +136,8 @@ var GW = window.GW || (window.GW = {});
     ctx.drawImage(front.c, 0, 0);
     if (Wx) Wx.drawFront(ctx, t);
 
-    let tint = Wx ? Wx.tint(tod.tint) : tod.tint;
+    const indoor = !!world.scene.indoor;
+    let tint = indoor ? [255, 252, 246] : (Wx ? Wx.tint(tod.tint) : tod.tint);
     if (fx.afterglow > 0) {
       const k = fx.afterglow * 0.55;
       tint = [U.lerp(tint[0], 255, k) | 0, U.lerp(tint[1], 160, k) | 0, U.lerp(tint[2], 110, k) | 0];
@@ -139,7 +148,7 @@ var GW = window.GW || (window.GW = {});
       ctx.fillRect(-20, -20, W + 40, H + 40);
       ctx.globalCompositeOperation = 'source-over';
     }
-    const la = U.clamp((tod.dark - 0.12) * 1.7, 0, 1);
+    const la = indoor ? 0.85 : U.clamp((tod.dark - 0.12) * 1.7, 0, 1);
     if (la > 0.01) {
       const l = lightTmp.x;
       l.clearRect(0, 0, W, H);
@@ -237,13 +246,19 @@ var GW = window.GW || (window.GW = {});
     const [x, y] = toWorld(e);
     if (GW.ui.wheel(x, y, e.deltaY)) e.preventDefault();
   }, { passive: false });
+  // keyboard state for controllable units: GW.input.keys holds pressed e.code values
+  GW.input = { keys: new Set(), capture: false };
+  window.addEventListener('keyup', e => { GW.input.keys.delete(e.code); });
+  window.addEventListener('blur', () => GW.input.keys.clear());
   window.addEventListener('keydown', e => {
+    GW.input.keys.add(e.code);
+    if (GW.input.capture && /^(Arrow|Key[WASDFGEQ]|Space)/.test(e.code)) { e.preventDefault(); return; }
     const m = /^Digit(\d)$/.exec(e.code);
     if (m) {
       const d = +m[1];
       GW.ui.pick((d === 0 ? 9 : d - 1) + (e.shiftKey ? 10 : 0));
-    } else if (e.code === 'KeyQ' || e.code === 'BracketLeft') GW.ui.setCat(GW.ui.cat - 1);
-    else if (e.code === 'KeyE' || e.code === 'BracketRight') GW.ui.setCat(GW.ui.cat + 1);
+    } else if (e.code === 'BracketLeft') GW.ui.setCat(GW.ui.cat - 1);
+    else if (e.code === 'BracketRight') GW.ui.setCat(GW.ui.cat + 1);
     else if (e.code === 'KeyR') GW.world.startRebuild();
     else if (e.code === 'KeyM') { GW.sfx.setMuted(!GW.sfx.muted); GW.ui.save(); }
   });

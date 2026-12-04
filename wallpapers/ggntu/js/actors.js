@@ -257,6 +257,8 @@ var GW = window.GW || (window.GW = {});
   }
   function spawnCar() {
     if (A.cars.length > 9) return null;
+    const scp = (GW.world.scene && GW.world.scene.props) || {};
+    if (scp.noCars || GW.world.scene.indoor) return null;
     const lane = Math.random() < 0.5 ? 0 : 1;
     const suv = Math.random() < 0.3;
     const spr = A.water ? boatSprite(pick(['#2f5c9a', '#c0392b', '#e0ad35', '#3c6e47'])) : carSprite(suv, pick(CAR_COLS));

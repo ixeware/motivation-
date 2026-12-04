@@ -32,6 +32,8 @@ var GW = window.GW || (window.GW = {});
   S.update = function (dt) {
     const A = GW.actors, L = GW.world.L;
     if (!A || !L) return;
+    const scp = GW.world.scene.props || {};
+    if (GW.world.scene.indoor || (scp.noCars && !scp.water)) return;
     cdAmb -= dt; cdFire -= dt; cdPol -= dt;
     const has = k => list.some(v => v.kind === k);
     // ambulance: two or more people knocked out

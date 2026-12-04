@@ -215,6 +215,7 @@ var GW = window.GW || (window.GW = {});
 
   // sky: overcast dimming and storm clouds (drawn over the sky gradient)
   Wx.drawSky = function (ctx, t) {
+    if (GW.world.scene.indoor) return;
     const L = GW.world.L;
     const over = Wx.overcast();
     if (over > 0.01) {
@@ -238,6 +239,7 @@ var GW = window.GW || (window.GW = {});
 
   // ground: snow cover, wet sheen, seasonal grass
   Wx.drawGround = function (ctx) {
+    if (GW.world.scene.indoor) return;
     const L = GW.world.L, gy = L.gy;
     const s = Wx.season;
     if (s === 'autumn') { ctx.globalAlpha = 0.35; ctx.fillStyle = '#b8862e'; ctx.fillRect(0, gy + 21, L.W, 6); ctx.globalAlpha = 1; }
@@ -253,10 +255,12 @@ var GW = window.GW || (window.GW = {});
     if (Wx.cover > 0.02 && groundCan) { ctx.globalAlpha = Math.min(1, Wx.cover); ctx.drawImage(groundCan.c, 0, 0); ctx.globalAlpha = 1; }
   };
 
-  Wx.drawCaps = function (ctx) { if (capCan && Wx.capDepth > 0.3) ctx.drawImage(capCan.c, 0, 0); };
+  Wx.drawCaps = function (ctx) {
+    if (GW.world.scene.indoor) return; if (capCan && Wx.capDepth > 0.3) ctx.drawImage(capCan.c, 0, 0); };
 
   // precipitation and fog in front of everything (before the night tint)
   Wx.drawFront = function (ctx, t) {
+    if (GW.world.scene.indoor) return;
     const L = GW.world.L;
     if (drops.length) {
       ctx.fillStyle = 'rgba(190,210,230,0.55)';

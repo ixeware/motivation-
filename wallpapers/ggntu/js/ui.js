@@ -14,15 +14,28 @@ var GW = window.GW || (window.GW = {});
   UI.t = k => T[UI.lang][k];
 
   UI.cat = 0;
-  const catList = () => GW.weapons.CATS;
-  const catItems = () => GW.weapons.inCat(catList()[UI.cat].id);
+  // tabs: one per category, long categories are split into pages ("ИВЕНТЫ 1", "ИВЕНТЫ 2")
+  UI.tabs = [];
+  function buildTabs(perPage) {
+    UI.tabs = [];
+    for (const c of GW.weapons.CATS) {
+      const items = GW.weapons.inCat(c.id);
+      if (!items.length) continue;
+      const pages = Math.ceil(items.length / perPage);
+      for (let p = 0; p < pages; p++) UI.tabs.push({ id: c.id, ru: c.ru + (pages > 1 ? ' ' + (p + 1) : ''), en: c.en + (pages > 1 ? ' ' + (p + 1) : ''), items: items.slice(p * perPage, (p + 1) * perPage) });
+    }
+    if (!UI.tabs.length) UI.tabs.push({ id: 'none', ru: '-', en: '-', items: [] });
+  }
+  const catList = () => UI.tabs;
+  const catItems = () => (UI.tabs[UI.cat] || UI.tabs[0]).items;
 
   UI.layout = function (W, H) {
     const cell = 19;
-    const maxN = Math.max(1, ...catList().map(c => GW.weapons.inCat(c.id).length));
-    let cols = 2;
-    while (cols < 5 && 34 + Math.ceil(maxN / cols) * cell + 20 > H) cols++;
-    const rows = Math.ceil(maxN / cols);
+    const maxN = Math.max(1, ...GW.weapons.CATS.map(c => GW.weapons.inCat(c.id).length));
+    const cols = 2;
+    const rows = Math.max(3, Math.min(Math.ceil(maxN / cols), Math.floor((H - 53) / cell)));
+    buildTabs(cols * rows);
+    if (UI.cat >= UI.tabs.length) UI.cat = 0;
     UI.cols = cols; UI.rows = rows; UI.cell = cell;
     UI.w = cols * cell + 7;
     UI.h = 34 + rows * cell + 17;
@@ -32,9 +45,9 @@ var GW = window.GW || (window.GW = {});
     UI.tab = { x: W - 8, y: Math.round(H / 2) - 13, w: 8, h: 26 };
     UI.prev = { x: UI.x + 2, y: UI.y + 19, w: 6, h: 9 };
     UI.next = { x: UI.x + UI.w - 7, y: UI.y + 19, w: 6, h: 9 };
-    const n = catList().length, dw = 4;
+    const n = catList().length, dw = n > 11 ? 3 : 4;
     const dx0 = UI.x + Math.round((UI.w + 1 - n * dw) / 2);
-    UI.dots = catList().map((c, i) => ({ i, x: dx0 + i * dw, y: UI.y + 29, w: 3, h: 3 }));
+    UI.dots = catList().map((c, i) => ({ i, x: dx0 + i * dw, y: UI.y + 29, w: dw - 1, h: 3 }));
     const fy = UI.y + 34 + rows * cell + 2;
     const ids = ['rebuild', 'scene', 'sound', 'hide'];
     const bw = 10, gap = Math.max(0, Math.floor((UI.w - ids.length * bw) / (ids.length + 1)));
@@ -54,7 +67,7 @@ var GW = window.GW || (window.GW = {});
   };
   UI.syncCat = function () {
     const w = GW.weapons.LIST[GW.weapons.sel];
-    const i = catList().findIndex(c => c.id === w.cat);
+    const i = catList().findIndex(c => c.items.includes(w));
     if (i >= 0) UI.cat = i;
   };
 
@@ -208,7 +221,7 @@ var GW = window.GW || (window.GW = {});
     }
     for (const d of UI.dots) {
       ctx.fillStyle = d.i === UI.cat ? '#ffd23f' : UI.hoverBtn === 'dot' + d.i ? '#8ea6d4' : '#3a4d70';
-      ctx.fillRect(d.x, d.y, 3, 3);
+      ctx.fillRect(d.x, d.y, d.w, 3);
     }
     // cells
     const items = catItems();

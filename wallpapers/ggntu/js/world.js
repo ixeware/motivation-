@@ -183,6 +183,14 @@ var GW = window.GW || (window.GW = {});
 
   // ---------- background: mountains, tower on a hill, dome, derrick, city towers ----------
   world.genBackground = function () {
+    if (world.scene.indoor) {
+      // interiors draw their own back wall; no sky, mountains or city
+      const pb0 = painter(L.W, L.H), pl0 = painter(L.W, L.H);
+      if (world.scene.staticBg) world.scene.staticBg(L, pb0, pl0);
+      world.bg = mk(L.W, L.H); world.bg.x.putImageData(pb0.img, 0, 0);
+      world.bgLit = mk(L.W, L.H); world.bgLit.x.putImageData(pl0.img, 0, 0);
+      return;
+    }
     const { W, H, gy } = L;
     const pb = painter(W, H), pl = painter(W, H);
     const ph = [rnd(0, 6), rnd(0, 6), rnd(0, 6), rnd(0, 6), rnd(0, 6)];
@@ -465,6 +473,13 @@ var GW = window.GW || (window.GW = {});
   // not in the way, and by big blasts.
   world.carve = function (cx, cy, r, o) {
     o = o || {};
+    // o.layer: 'front' or 'back' hits only that layer (giants in the background, etc.)
+    if (o.layer === 'back' || o.layer === 'front') {
+      const h = carveLayer(o.layer === 'back' ? world.back : world.front, cx, cy, r, o, o.layer === 'back');
+      if (o.layer === 'front' && o.heap !== false) world.carveHeap(cx, cy, r);
+      if (h) hit();
+      return h;
+    }
     const frontHere = world.frontSolidAt(cx, cy);
     let hits = carveLayer(world.front, cx, cy, r, o, false);
     if (!frontHere || r >= 12 || o.through) hits += carveLayer(world.back, cx, cy, frontHere && !o.through ? r * 0.75 : r, o, true);
@@ -771,6 +786,35 @@ var GW = window.GW || (window.GW = {});
     }
   };
 
+  // put the original building back inside a circle (healing / rewind effects)
+  world.restoreArea = function (cx, cy, r) {
+    const W = L.W;
+    const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(W - 1, Math.ceil(cx + r));
+    const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(L.H - 1, Math.ceil(cy + r));
+    let n = 0;
+    for (const ly of world.layers) {
+      const P = ly.b.p, O = ly.orig, LP = ly.lit.p, LO = ly.litOrig;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+        if (dx * dx + dy * dy > r * r) continue;
+        const i = y * W + x;
+        if (P[i] !== O[i]) {
+          if ((O[i] >>> 24) === 255 && (P[i] >>> 24) !== 255) ly.intact++;
+          P[i] = O[i]; n++;
+        }
+        LP[i] = LO[i];
+      }
+      markDirty(ly, x0, y0, x1, y1);
+    }
+    for (let x = x0; x <= x1; x++) {
+      if (world.heapTop[x] >= L.gy) continue;
+      for (let y = world.heapTop[x]; y < L.gy; y++) world.heap.p[y * W + x] = 0;
+      world.heapTop[x] = L.gy;
+      markHeap(x, 0, x, L.gy - 1);
+    }
+    return n;
+  };
+
   world.damage = function () { const f = world.front; return f.total ? Math.max(0, 1 - f.intact / f.total) : 0; };
   world.damageAll = function () {
     let t = 0, i = 0;
@@ -807,6 +851,7 @@ var GW = window.GW || (window.GW = {});
 
   world.drawSky = function (ctx, t) {
     const tod = world.tod;
+    if (world.scene.indoor) return;
     ctx.drawImage(world.sky.c, 0, 0);
     if (tod.dark > 0.3) {
       const a = Math.min(1, (tod.dark - 0.3) * 2);

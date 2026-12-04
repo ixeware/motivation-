@@ -616,6 +616,8 @@ var GW = window.GW || (window.GW = {});
     { id: 'scifi', ru: 'SCI-FI', en: 'SCI-FI' },
     { id: 'fun', ru: 'ПРИКОЛЫ', en: 'FUN' },
     { id: 'anime', ru: 'АНИМЕ', en: 'ANIME' },
+    { id: 'unit', ru: 'ЮНИТЫ', en: 'UNITS' },
+    { id: 'event', ru: 'ИВЕНТЫ', en: 'EVENTS' },
   ];
   const LIST = Wp.LIST = [
     { id: 'pistol', cat: 'gun', ru: 'ПИСТОЛЕТ', en: 'PISTOL', cd: 0.13, fire: (x, y) => { GW.sfx.shot(x); FX().impact(x, y, 1.4); } },
@@ -681,8 +683,9 @@ var GW = window.GW || (window.GW = {});
   };
   // placed charges and stuck nails wait quietly: they do not hold back the rebuild
   Wp.PASSIVE = new Set(['c4', 'mine', 'barrel', 'nails']);
-  Wp.busy = function () { return Wp.held || ents.some(e => !e.passive && !Wp.PASSIVE.has(e.k)); };
-  Wp.onRebuild = function () { for (let i = ents.length - 1; i >= 0; i--) if (ents[i].k === 'nails') ents.splice(i, 1); };
+  // e.persistent: scene objects, units and long events never block the rebuild
+  Wp.busy = function () { return Wp.held || ents.some(e => !e.passive && !e.persistent && !Wp.PASSIVE.has(e.k)); };
+  Wp.onRebuild = function () { for (let i = ents.length - 1; i >= 0; i--) if (ents[i].k === 'nails') ents.splice(i, 1); for (const e of ents) if (e.onRebuild) { try { e.onRebuild(); } catch (err) { console.error(err); } } };
 
   // ---------- force fields (black hole, tornado, or any entity with field()) ----------
   // An entity's field(o, dt, mass) pushes o.vx/o.vy and returns 0 (outside), 1 (pulled) or 2 (swallowed).
