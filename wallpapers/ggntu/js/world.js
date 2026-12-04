@@ -93,6 +93,11 @@ var GW = window.GW || (window.GW = {});
     world.genClouds();
     world.genBackground();
     world.genGround();
+    world.vis = new Uint8Array(W * H);
+    world.stack = new Int32Array(W * H);
+    world.dist = new Uint16Array(W * H);
+    BQ = [0, 1, 2, 3].map(() => new Int32Array(W * H));
+    world.chunks = [];
     // destructible layers: the city behind (back) and the main building (front)
     world.back = newLayer('back');
     if (sc.back) sc.back(L, world.back.b, world.back.lit, (x, y) => { if (x >= 0 && y >= 0 && x < W && y < H) world.back.anch[(y | 0) * W + (x | 0)] = 1; });
@@ -109,9 +114,6 @@ var GW = window.GW || (window.GW = {});
     world.heapCan = mk(W, H);
     world.heapTop = new Int16Array(W).fill(L.gy);
     world.heapDirty = null;
-    world.chunks = [];
-    world.vis = new Uint8Array(W * H);
-    world.stack = new Int32Array(W * H);
     world.checkT = 0;
     world.lastHit = -999;
     world.dirtyAny = false;
@@ -302,6 +304,9 @@ var GW = window.GW || (window.GW = {});
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && (P[i + dy * W + dx] >>> 24)) k++;
       if (k <= 3) prot[i] = 1;
     }
+    const gl = ly.glass = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) if ((P[i] >>> 24) === 255 && isGlassCol(P[i])) gl[i] = 1;
+    computeLimits(ly);
     ly.orig = new Uint32Array(P);
     ly.litOrig = new Uint32Array(ly.lit.p);
     ly.can = mk(W, H); ly.can.x.putImageData(ly.b.img, 0, 0);
@@ -465,7 +470,37 @@ var GW = window.GW || (window.GW = {});
     }
     markDirty(ly, x0, y0, x1, y1);
     if (removed) markDmg(ly, x0, y0, x1, y1);
+    if (r >= 1.5 && o.glass !== false) hits += shatterGlass(ly, cx, cy, r, isBack);
     return hits;
+  }
+
+  // glass panes around a hole pop out of their frames and rain down as glitter
+  let lastGlass = 0;
+  function shatterGlass(ly, cx, cy, r, isBack) {
+    const W = L.W, P = ly.b.p, LP = ly.lit.p, G = ly.glass, bb = ly.bb;
+    const gr = r * 1.6 + 3;
+    const x0 = Math.max(bb.x0, Math.floor(cx - gr)), x1 = Math.min(bb.x1, Math.ceil(cx + gr));
+    const y0 = Math.max(bb.y0, Math.floor(cy - gr)), y1 = Math.min(bb.y1, Math.ceil(cy + gr));
+    if (x1 < x0 || y1 < y0) return 0;
+    let n = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * W + x;
+      if (!G[i] || (P[i] >>> 24) !== 255) continue;
+      const dx = x + 0.5 - cx, dy = y + 0.5 - cy, d = Math.sqrt(dx * dx + dy * dy);
+      if (d > gr || Math.random() > 1 - 0.7 * Math.max(0, d - r) / (gr - r)) continue;
+      const c = P[i];
+      P[i] = interiorAt(x, y); LP[i] = 0; ly.intact--; n++;
+      if (GW.fx && Math.random() < 0.3) {
+        const s = rnd(30, 110), k = 1 / (d + 0.1);
+        GW.fx.debris(x + 0.5, y + 0.5, dx * k * s + rnd(-20, 20), dy * k * s - rnd(10, 50), mix32(c, 1.35), isBack ? -1 : rnd(L.gy + 2, L.gy + 44));
+      }
+    }
+    if (n) {
+      markDirty(ly, x0, y0, x1, y1);
+      const now = performance.now() / 1000;
+      if (n > 5 && now - lastGlass > 0.12) { lastGlass = now; GW.sfx.glass(cx); }
+    }
+    return n;
   }
 
   // Circular blast. Inside `core` everything goes; between core and r the facade is knocked
@@ -597,8 +632,66 @@ var GW = window.GW || (window.GW = {});
   };
 
   // ---------- structural collapse ----------
+  // Support is a flood from the anchors (pixels standing on the ground) with a cost: going up
+  // is free, going down costs 1 and every pixel sideways costs 3. A pixel whose cheapest load
+  // path got longer than in the intact building by more than SPAN pixels of horizontal run has
+  // lost its support: long cantilevers and floors bridged over big holes snap off and fall.
+  const C_DN = 1, C_SIDE = 3, SPAN = 16, SLACK = SPAN * C_SIDE, NOLIM = 0xfffe;
+  let BQ = null; const BN = new Int32Array(4);
+  function stressFlood(ly, lim) {
+    const W = L.W, P = ly.b.p, vis = world.vis, dist = world.dist, anch = ly.anch, bb = ly.bb;
+    for (let y = bb.y0; y <= bb.y1; y++) { vis.fill(0, y * W + bb.x0, y * W + bb.x1 + 1); dist.fill(0xffff, y * W + bb.x0, y * W + bb.x1 + 1); }
+    BN.fill(0);
+    const cap = BQ[0].length;
+    for (let y = bb.y0; y <= bb.y1; y++) for (let x = bb.x0; x <= bb.x1; x++) {
+      const i = y * W + x;
+      if (anch[i] && (P[i] >>> 24) && BN[0] < cap) { dist[i] = 0; BQ[0][BN[0]++] = i; }
+    }
+    const relax = (j, nd) => {
+      if (vis[j] || nd >= dist[j] || !(P[j] >>> 24)) return;
+      if (lim && nd > lim[j]) return;
+      dist[j] = nd;
+      const q = nd & 3;
+      if (BN[q] < cap) BQ[q][BN[q]++] = j;
+    };
+    let cur = 0, empty = 0;
+    while (empty < 4) {
+      const b = cur & 3, q = BQ[b];
+      if (!BN[b]) { cur++; empty++; continue; }
+      empty = 0;
+      while (BN[b]) {
+        const i = q[--BN[b]];
+        if (vis[i] || dist[i] !== cur) continue;
+        vis[i] = 1;
+        const x = i % W, y = (i / W) | 0;
+        const up = y > bb.y0, dn = y < bb.y1, lf = x > bb.x0, rt = x < bb.x1;
+        if (up) relax(i - W, cur);
+        if (dn) relax(i + W, cur + C_DN);
+        if (lf) relax(i - 1, cur + C_SIDE);
+        if (rt) relax(i + 1, cur + C_SIDE);
+        // diagonal joints hold too (pixel-art outlines, circles, thin struts)
+        if (up && lf) relax(i - W - 1, cur + C_SIDE);
+        if (up && rt) relax(i - W + 1, cur + C_SIDE);
+        if (dn && lf) relax(i + W - 1, cur + C_SIDE + C_DN);
+        if (dn && rt) relax(i + W + 1, cur + C_SIDE + C_DN);
+      }
+      cur++;
+    }
+  }
+  // load-path costs of the intact building: the stress limit of every pixel
+  function computeLimits(ly) {
+    const W = L.W, H = L.H, P = ly.b.p, dist = world.dist;
+    stressFlood(ly, null);
+    const lim = ly.lim = new Uint16Array(W * H).fill(NOLIM);
+    const bb = ly.bb;
+    for (let y = bb.y0; y <= bb.y1; y++) for (let x = bb.x0; x <= bb.x1; x++) {
+      const i = y * W + x;
+      if ((P[i] >>> 24) && dist[i] !== 0xffff) lim[i] = Math.min(NOLIM, dist[i] + SLACK);
+    }
+  }
+
   function structureCheck(ly) {
-    const W = L.W, P = ly.b.p, vis = world.vis, st = world.stack, anch = ly.anch;
+    const W = L.W, P = ly.b.p, vis = world.vis, st = world.stack;
     const bb = ly.bb;
     // erode one-pixel filaments around recent damage so big pieces do not hang on a thread
     const dr = ly.dmg; ly.dmg = null;
@@ -623,35 +716,88 @@ var GW = window.GW || (window.GW = {});
       }
       if (!kill.length) ly.need = false;
     } else ly.need = false;
-    for (let y = bb.y0; y <= bb.y1; y++) vis.fill(0, y * W + bb.x0, y * W + bb.x1 + 1);
-    let sp = 0;
-    for (let y = bb.y0; y <= bb.y1; y++) for (let x = bb.x0; x <= bb.x1; x++) {
-      const i = y * W + x;
-      if (anch[i] && (P[i] >>> 24)) { vis[i] = 1; st[sp++] = i; }
-    }
-    let comp = null;
-    const flood = (mark) => {
+    // supported pixels get vis = 1
+    stressFlood(ly, ly.lim);
+    let sp = 0, comp = null;
+    const flood = () => {
       while (sp) {
         const i = st[--sp]; const x = i % W, y = (i / W) | 0;
-        if (x > bb.x0) { const j = i - 1; if (!vis[j] && (P[j] >>> 24)) { vis[j] = mark; st[sp++] = j; } }
-        if (x < bb.x1) { const j = i + 1; if (!vis[j] && (P[j] >>> 24)) { vis[j] = mark; st[sp++] = j; } }
-        if (y > bb.y0) { const j = i - W; if (!vis[j] && (P[j] >>> 24)) { vis[j] = mark; st[sp++] = j; } }
-        if (y < bb.y1) { const j = i + W; if (!vis[j] && (P[j] >>> 24)) { vis[j] = mark; st[sp++] = j; } }
-        if (mark === 2) comp.push(i);
+        if (x > bb.x0) { const j = i - 1; if (!vis[j] && (P[j] >>> 24)) { vis[j] = 2; st[sp++] = j; } }
+        if (x < bb.x1) { const j = i + 1; if (!vis[j] && (P[j] >>> 24)) { vis[j] = 2; st[sp++] = j; } }
+        if (y > bb.y0) { const j = i - W; if (!vis[j] && (P[j] >>> 24)) { vis[j] = 2; st[sp++] = j; } }
+        if (y < bb.y1) { const j = i + W; if (!vis[j] && (P[j] >>> 24)) { vis[j] = 2; st[sp++] = j; } }
+        if (x > bb.x0 && x < bb.x1 && y > bb.y0 && y < bb.y1) {
+          for (const j of [i - W - 1, i - W + 1, i + W - 1, i + W + 1]) if (!vis[j] && (P[j] >>> 24)) { vis[j] = 2; st[sp++] = j; }
+        }
+        comp.push(i);
       }
     };
-    flood(1);
     for (let y = bb.y0; y <= bb.y1; y++) for (let x = bb.x0; x <= bb.x1; x++) {
       const i = y * W + x;
       if ((P[i] >>> 24) && !vis[i]) {
         comp = [];
         vis[i] = 2; st[sp++] = i;
-        flood(2);
+        flood();
         makeChunk(ly, comp);
       }
     }
   }
   world.structureCheck = () => world.layers.forEach(structureCheck);
+
+  // ---------- rigid debris ----------
+  // Pieces that lost support are rigid bodies: they fall, hit floors and the rubble, bounce,
+  // tip over their corners, break into smaller pieces on hard impacts, smash the floors they
+  // land on (progressive collapse) and finally lie down as rubble that keeps their shape.
+  const MAXCH = 64, GRAV = 320;
+  const isGlassCol = (c) => {
+    const r = c & 255, g = (c >>> 8) & 255, b = (c >>> 16) & 255;
+    return b >= g - 4 && b - r >= 22 && b > 40;
+  };
+  world.isGlassCol = isGlassCol;
+
+  // lx/ly: pixel coordinates in any local frame; (cx, cy) is where the centre of their
+  // bounding box goes in the world
+  function spawnChunk(lx, lyy, cols, n, o) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let q = 0; q < n; q++) { const x = lx[q], y = lyy[q]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    const cv = mk(w, h);
+    const img = cv.x.createImageData(w, h);
+    const ip = new Uint32Array(img.data.buffer);
+    const grid = new Int32Array(w * h);
+    const rel = new Int16Array(n * 2), cc = new Uint32Array(n);
+    for (let q = 0; q < n; q++) {
+      const rx = lx[q] - x0, ry = lyy[q] - y0;
+      ip[ry * w + rx] = cols[q]; grid[ry * w + rx] = q + 1;
+      rel[q * 2] = rx; rel[q * 2 + 1] = ry; cc[q] = cols[q];
+    }
+    cv.x.putImageData(img, 0, 0);
+    // contact samples: the outline, thinned to at most ~40 points, extremes always kept
+    const edge = [];
+    let lo = 0, le = 0, ri = 0, tp = 0;
+    for (let q = 0; q < n; q++) {
+      const x = rel[q * 2], y = rel[q * 2 + 1];
+      const b = x === 0 || y === 0 || x === w - 1 || y === h - 1 || !grid[y * w + x - 1] || !grid[y * w + x + 1] || !grid[(y - 1) * w + x] || !grid[(y + 1) * w + x];
+      if (b) edge.push(q);
+      if (y > rel[lo * 2 + 1]) lo = q;
+      if (x < rel[le * 2]) le = q;
+      if (x > rel[ri * 2]) ri = q;
+      if (y < rel[tp * 2 + 1]) tp = q;
+    }
+    const step = Math.max(1, Math.ceil(edge.length / 36));
+    const pick = [lo, le, ri, tp];
+    for (let k = 0; k < edge.length; k += step) pick.push(edge[k]);
+    const ns = pick.length, sx = new Float32Array(ns), sy = new Float32Array(ns);
+    for (let k = 0; k < ns; k++) { sx[k] = rel[pick[k] * 2] - w / 2 + 0.5; sy[k] = rel[pick[k] * 2 + 1] - h / 2 + 0.5; }
+    const c = {
+      can: cv.c, w, h, n, rel, cols: cc, grid, back: !!o.back,
+      x: o.cx, y: o.cy, vx: o.vx || 0, vy: o.vy || 0, ang: o.ang || 0, va: o.va || 0,
+      t: 0, rest: 0, gen: o.gen || 0, ns, sx, sy,
+      m: n, I: Math.max(1, n * (w * w + h * h) / 12), lastSt: false, hitT: 0, lastTouch: -9,
+    };
+    world.chunks.push(c);
+    return c;
+  }
 
   function makeChunk(ly, comp) {
     const W = L.W, P = ly.b.p, LP = ly.lit.p;
@@ -664,30 +810,229 @@ var GW = window.GW || (window.GW = {});
       for (const i of comp) { const x = i % W, y = (i / W) | 0; if (GW.fx) GW.fx.debris(x, y, rnd(-20, 20), rnd(-20, 5), P[i], isBack ? -1 : null); P[i] = 0; LP[i] = 0; }
       return;
     }
-    const w = x1 - x0 + 1, h = y1 - y0 + 1;
-    const cv = mk(w, h);
-    const img = cv.x.createImageData(w, h);
-    const ip = new Uint32Array(img.data.buffer);
-    const rel = new Int16Array(comp.length * 2), cols = new Uint32Array(comp.length);
-    comp.forEach((i, k) => {
-      const x = i % W, y = (i / W) | 0;
-      ip[(y - y0) * w + (x - x0)] = P[i];
-      rel[k * 2] = x - x0; rel[k * 2 + 1] = y - y0; cols[k] = P[i];
-      P[i] = 0; LP[i] = 0;
-    });
-    cv.x.putImageData(img, 0, 0);
     const n = comp.length;
-    world.chunks.push({
-      can: cv.c, w, h, n, rel, cols, back: isBack,
-      x: x0 + w / 2, y: y0 + h / 2,
-      vx: rnd(-12, 12), vy: rnd(-5, 10),
-      ang: 0, va: rnd(-1, 1) * Math.min(1.6, 30 / Math.sqrt(n)),
-      t: 0,
+    const lx = new Int16Array(n), lyy = new Int16Array(n), cols = new Uint32Array(n);
+    let crack = 0;
+    for (let k = 0; k < n; k++) {
+      const i = comp[k], x = i % W, y = (i / W) | 0;
+      lx[k] = x; lyy[k] = y; cols[k] = P[i];
+      P[i] = 0; LP[i] = 0;
+      // dust where it tears away from what still stands
+      if (crack < 30 && GW.fx && (world.vis[i - 1] === 1 || world.vis[i + 1] === 1 || world.vis[i + W] === 1) && Math.random() < 0.25) {
+        GW.fx.smoke(x, y, 'dust', rnd(1, 2.5), rnd(-5, 5), rnd(-6, 2), rnd(1.2, 2.4)); crack++;
+      }
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    spawnChunk(lx, lyy, cols, n, {
+      cx: x0 + w / 2, cy: y0 + h / 2, back: isBack,
+      vx: rnd(-4, 4), vy: rnd(0, 6), va: rnd(-0.25, 0.25) * Math.min(1, 40 / Math.sqrt(n)),
     });
+    if (crack > 4) GW.sfx.crumble(x0 + w / 2, Math.min(1500, n));
     hit();
   }
   world.makeChunk = (comp) => makeChunk(world.front, comp);
 
+  // contact test: outline samples against the floor, the rubble and the building itself.
+  // Ground and rubble contacts carry a penetration depth; contacts with the building are
+  // resolved by stepping back, which suits a pixel world better than pushing out.
+  const R = { n: 0, mx: 0, my: 0, pen: 0, gN: 0, stN: 0, stX: 0, stY: 0, side: 0, sideN: 0, ceil: false };
+  function contact(c) {
+    const cos = Math.cos(c.ang), sin = Math.sin(c.ang);
+    const P = c.back ? world.back.b.p : world.front.b.p;
+    const W = L.W, top = world.heapTop, gy = L.gy;
+    let n = 0, mx = 0, my = 0, pen = 0, gN = 0, stN = 0, side = 0, sideN = 0, ceil = false;
+    for (let k = 0; k < c.ns; k++) {
+      const rx = c.sx[k], ry = c.sy[k];
+      const dxc = rx * cos - ry * sin, dyc = rx * sin + ry * cos;
+      const wx = c.x + dxc, wy = c.y + dyc;
+      const ix = Math.floor(wx), iy = Math.floor(wy);
+      if (ix < 0 || ix >= W) continue;
+      const fl = c.back ? gy : top[ix];
+      if (wy >= fl) {
+        let p = wy - fl + 0.5;
+        if (p > 5) { if (wy < gy) continue; p = wy - gy + 0.5; } // started inside the rubble: sink to the ground
+        n++; gN++; mx += dxc; my += dyc; if (p > pen) pen = p;
+        continue;
+      }
+      if (iy < 0 || !(P[iy * W + ix] >>> 24)) continue;
+      const adx = Math.abs(dxc);
+      if (dyc > adx * 0.35) { n++; stN++; mx += dxc; my += dyc; R.stX = wx; R.stY = wy; }
+      else if (dyc < -adx * 0.35) ceil = true;
+      else { side += dxc; sideN++; }
+    }
+    if (!n && !sideN && !ceil) return null;
+    R.n = n; R.mx = n ? mx / n : 0; R.my = n ? my / n : 0; R.pen = pen; R.gN = gN; R.stN = stN;
+    R.side = sideN ? side / sideN : 0; R.sideN = sideN; R.ceil = ceil;
+    return R;
+  }
+  // remove the building pixels the piece is cutting into (a few per step)
+  function shear(c) {
+    const cos = Math.cos(c.ang), sin = Math.sin(c.ang);
+    const ly = c.back ? world.back : world.front, P = ly.b.p, W = L.W;
+    let n = 0;
+    for (let k = 0; k < c.ns && n < 8; k++) {
+      const rx = c.sx[k], ry = c.sy[k];
+      const ix = Math.floor(c.x + rx * cos - ry * sin), iy = Math.floor(c.y + rx * sin + ry * cos);
+      if (ix < 1 || iy < 1 || ix >= W - 1 || iy >= L.gy - 1) continue;
+      const i = iy * W + ix;
+      if (!(P[i] >>> 24)) continue;
+      const col = removeIn(ly, ix, iy); n++;
+      if (GW.fx && Math.random() < 0.5) GW.fx.debris(ix + 0.5, iy + 0.5, rnd(-25, 25), rnd(-30, 5), col, c.back ? -1 : null);
+      if (GW.fx && Math.random() < 0.2) GW.fx.smoke(ix, iy, 'dust', rnd(1, 2), rnd(-6, 6), rnd(-8, 0), rnd(1, 2));
+    }
+    return n;
+  }
+  // does the piece overlap the building where it stands now? (pieces that start wedged in
+  // are allowed to slide out instead of sticking)
+  function overlaps(c) {
+    const cos = Math.cos(c.ang), sin = Math.sin(c.ang);
+    const P = c.back ? world.back.b.p : world.front.b.p, W = L.W;
+    let n = 0;
+    for (let k = 0; k < c.ns; k++) {
+      const rx = c.sx[k], ry = c.sy[k];
+      const ix = Math.floor(c.x + rx * cos - ry * sin), iy = Math.floor(c.y + rx * sin + ry * cos);
+      if (ix >= 0 && iy >= 0 && ix < W && iy < L.gy && (P[iy * W + ix] >>> 24)) n++;
+    }
+    return n;
+  }
+
+  let lastThud = 0;
+  function impact(c, r, v) {
+    const wx = c.x + r.mx, wy = c.y + r.my;
+    const now = performance.now() / 1000;
+    if (GW.fx) {
+      const nd = Math.min(16, 1 + c.n / 140) * Math.min(1, v / 160);
+      for (let i = 0; i < nd; i++) GW.fx.smoke(wx + rnd(-c.w / 3, c.w / 3), wy - rnd(0, 3), 'dust', rnd(1.5, 3.5) + (c.back ? 0.5 : 0), rnd(-18, 18), rnd(-14, -2), rnd(1.5, 3));
+      if (c.n > 300) GW.fx.addShake(Math.min(4, c.n / 1500 * v / 150) * (c.back ? 0.5 : 1));
+    }
+    if (now - lastThud > 0.06) { lastThud = now; if (c.n > 400 && v > 120) GW.sfx.crumble(wx, c.n * 0.6); else GW.sfx.thud(wx); }
+    if (!c.back && GW.actors && v > 70) GW.actors.blast(wx, Math.max(wy, L.gy + 4), c.w / 2 + 8, Math.min(200, 40 + c.n / 25), { soft: true });
+    // landing on a floor of the building smashes it: heavy pieces punch through storey by storey
+    if (r.stN) {
+      const rr = clamp(Math.sqrt(c.n) * v / 1500, 0, 8);
+      if (rr >= 1.3) world.carve(r.stX, r.stY + 1, rr, { layer: c.back ? 'back' : 'front', debris: Math.round(rr * rr * 2), speed: 40, scorch: 0, core: rr, heap: false });
+    }
+    const breakV = c.gen === 0 ? 80 : c.gen === 1 ? 115 : 165;
+    if (c.n >= 36 && v > breakV && c.gen < 3) fracture(c, v, r);
+  }
+
+  // break a piece into a few jagged shards (Voronoi cells with noisy borders)
+  function fracture(c, v, r) {
+    const n = c.n, rel = c.rel, cols = c.cols;
+    const k = clamp(Math.round(n / 150 + v / 160), 2, 6);
+    const seeds = new Float32Array(k * 2);
+    for (let s = 0; s < k; s++) { const q = (Math.random() * n) | 0; seeds[s * 2] = rel[q * 2]; seeds[s * 2 + 1] = rel[q * 2 + 1]; }
+    const owner = new Uint8Array(n), counts = new Int32Array(k);
+    for (let q = 0; q < n; q++) {
+      const x = rel[q * 2], y = rel[q * 2 + 1];
+      let best = 0, bd = 1e9;
+      for (let s = 0; s < k; s++) {
+        const dx = x - seeds[s * 2], dy = y - seeds[s * 2 + 1];
+        const d = Math.sqrt(dx * dx + dy * dy) + hash2(x * 3 + s * 17, y * 5 + s * 29) * 4;
+        if (d < bd) { bd = d; best = s; }
+      }
+      owner[q] = best; counts[best]++;
+    }
+    const cos = Math.cos(c.ang), sin = Math.sin(c.ang);
+    const pPart = c.back ? 0.04 : 0.06;
+    let glass = 0;
+    for (let s = 0; s < k; s++) {
+      if (!counts[s]) continue;
+      const lx = new Int16Array(counts[s]), lyy = new Int16Array(counts[s]), cl = new Uint32Array(counts[s]);
+      let m = 0, gx0 = 1e9, gx1 = -1e9, gy0 = 1e9, gy1 = -1e9;
+      for (let q = 0; q < n; q++) {
+        if (owner[q] !== s) continue;
+        const x = rel[q * 2], y = rel[q * 2 + 1], col = cols[q];
+        const ox = x - c.w / 2 + 0.5, oy = y - c.h / 2 + 0.5;
+        const wx = c.x + ox * cos - oy * sin, wy = c.y + ox * sin + oy * cos;
+        if (isGlassCol(col) && (col >>> 24) === 255 && Math.random() < 0.75) {
+          if (GW.fx && Math.random() < 0.35) GW.fx.debris(wx, wy, c.vx + rnd(-50, 50), rnd(-90, -20), mix32(col, 1.35), c.back ? -1 : rnd(L.gy + 2, L.gy + 40));
+          glass++; continue;
+        }
+        if (Math.random() < pPart && GW.fx) { GW.fx.debris(wx, wy, c.vx + rnd(-45, 45), -v * rnd(0.1, 0.45), col, c.back ? -1 : null); continue; }
+        lx[m] = x; lyy[m] = y; cl[m] = col; m++;
+        if (x < gx0) gx0 = x; if (x > gx1) gx1 = x; if (y < gy0) gy0 = y; if (y > gy1) gy1 = y;
+      }
+      if (!m) continue;
+      const ox = (gx0 + gx1 + 1) / 2 - c.w / 2, oy = (gy0 + gy1 + 1) / 2 - c.h / 2;
+      const dxc = ox * cos - oy * sin, dyc = ox * sin + oy * cos;
+      if (m < 14) {
+        if (GW.fx) for (let q = 0; q < m; q++) GW.fx.debris(c.x + dxc + rnd(-1, 1), c.y + dyc + rnd(-1, 1), c.vx + rnd(-40, 40), -v * rnd(0.1, 0.4), cl[q], c.back ? -1 : null);
+        continue;
+      }
+      const away = Math.sign(dxc - r.mx) || (Math.random() < 0.5 ? -1 : 1);
+      spawnChunk(lx.subarray(0, m), lyy.subarray(0, m), cl, m, {
+        cx: c.x + dxc, cy: c.y + dyc - 0.5, back: c.back, gen: c.gen + 1, ang: c.ang,
+        vx: c.vx - c.va * dyc + away * rnd(10, 45) * Math.min(1.4, v / 150),
+        vy: -v * rnd(0.08, 0.3),
+        va: c.va * 0.5 + away * rnd(0.6, 2.6) * Math.min(1, 30 / Math.sqrt(m)),
+      });
+    }
+    if (glass > 6) GW.sfx.glass(c.x);
+    c.dead = true;
+  }
+
+  // the piece comes to rest: its pixels become rubble (or part of the floor it lies on)
+  function settle(c) {
+    if (c.back) { world.shatter(c); return; }
+    const W = L.W, gy = L.gy, hp = world.heap.p, top = world.heapTop;
+    const F = world.front, FP = F.b.p, bb = F.bb;
+    const cos = Math.cos(c.ang), sin = Math.sin(c.ang);
+    const ex = (Math.abs(cos) * c.w + Math.abs(sin) * c.h) / 2 + 1, ey = (Math.abs(sin) * c.w + Math.abs(cos) * c.h) / 2 + 1;
+    const xa = Math.max(0, Math.floor(c.x - ex)), xb = Math.min(W - 1, Math.ceil(c.x + ex));
+    const ya = Math.max(1, Math.floor(c.y - ey)), yb = Math.min(gy - 1, Math.ceil(c.y + ey));
+    const onFloor = c.lastSt;
+    const colTop = new Int16Array(xb - xa + 1).fill(-1);
+    const colCol = new Uint32Array(xb - xa + 1);
+    let stamped = false, glass = 0;
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+      // inverse mapping: which pixel of the piece covers this world pixel
+      const dx = x + 0.5 - c.x, dy = y + 0.5 - c.y;
+      const lx = Math.floor(dx * cos + dy * sin + c.w / 2), lyy = Math.floor(-dx * sin + dy * cos + c.h / 2);
+      if (lx < 0 || lyy < 0 || lx >= c.w || lyy >= c.h) continue;
+      const q = c.grid[lyy * c.w + lx];
+      if (!q) continue;
+      const col = c.cols[q - 1];
+      // panes survive a soft landing on a storey but not a fall onto the rubble
+      if (!onFloor && isGlassCol(col) && (col >>> 24) === 255 && Math.random() < 0.85) { if (Math.random() < 0.08 && GW.fx) GW.fx.debris(x, y, rnd(-30, 30), rnd(-60, -10), mix32(col, 1.35), rnd(gy + 2, gy + 30)); glass++; continue; }
+      const i = y * W + x;
+      if (FP[i] >>> 24) continue;
+      const inBB = x >= bb.x0 && x <= bb.x1 && y >= bb.y0 && y <= bb.y1;
+      if (onFloor && inBB && y < top[x]) {
+        // lies on a storey: becomes loose interior material of the building
+        // big sections that only slumped onto a storey keep their facade; loose bits become rubble
+        if ((col >>> 24) === 255 && c.n > 600) { FP[i] = col; F.intact++; }
+        else FP[i] = ((col & 0x00ffffff) | (INT_A << 24)) >>> 0;
+        F.lit.p[i] = 0;
+        markDirty(F, x, y, x, y); markDmg(F, x, y, x, y);
+        stamped = true;
+      } else {
+        if (hp[i]) continue;
+        hp[i] = (col | 0xff000000) >>> 0;
+        if (y < top[x]) top[x] = y;
+        const k = x - xa;
+        if (colTop[k] < 0 || y < colTop[k]) { colTop[k] = y; colCol[k] = col; }
+      }
+    }
+    // rubble columns stay solid down to the ground: fill the gaps under the piece with dust
+    for (let k = 0; k < colTop.length; k++) {
+      if (colTop[k] < 0) continue;
+      const x = xa + k;
+      let last = colCol[k];
+      for (let y = top[x]; y < gy; y++) {
+        const i = y * W + x;
+        if (hp[i]) last = hp[i];
+        else hp[i] = (mix32(last, 0.62) | 0xff000000) >>> 0;
+      }
+      markHeap(x, top[x], x, gy - 1);
+    }
+    if (glass > 6) GW.sfx.glass(c.x);
+    world.dirtyAny = true;
+    if (stamped) hit();
+  }
+  world.settleChunk = settle;
+
+  // back-layer pieces (far away) end as a puff of dust instead of rubble
   world.shatter = function (c) {
     const cos = Math.cos(c.ang), sin = Math.sin(c.ang);
     const pPart = Math.min(1, (c.back ? 220 : 420) / c.n);
@@ -707,24 +1052,92 @@ var GW = window.GW || (window.GW = {});
     if (!c.back && GW.actors) GW.actors.blast(c.x, L.gy + 6, c.w / 2 + 10, Math.min(220, 60 + c.n / 20), { soft: true });
   };
 
+  function respond(c, r, h) {
+    if (r.sideN) {
+      // a wall beside the piece: kill the motion into the wall
+      const s = Math.sign(r.side);
+      if (c.vx * s > 0) c.vx = -c.vx * 0.2;
+      c.va *= 0.9;
+    }
+    if (r.ceil && c.vy < 0) c.vy *= -0.2;
+    if (!r.n) return;
+    c.lastSt = r.stN > 0;
+    if (r.gN) c.y -= Math.min(r.pen, 3);
+    const dxc = r.mx, dyc = r.my, m = c.m, I = c.I;
+    const vpy = c.vy + c.va * dxc, vpx = c.vx - c.va * dyc;
+    if (vpy > 0) {
+      if (vpy > 55 && c.hitT <= 0) { c.hitT = 0.08; impact(c, r, vpy); if (c.dead) return; }
+      const e = vpy > 70 ? 0.24 : 0;
+      const j = (1 + e) * vpy / (1 / m + dxc * dxc / I);
+      c.vy -= j / m; c.va -= j * dxc / I;
+      // friction against the floor
+      let jt = -vpx / (1 / m + dyc * dyc / I);
+      const lim = 0.65 * j;
+      if (jt > lim) jt = lim; else if (jt < -lim) jt = -lim;
+      c.vx += jt / m; c.va -= dyc * jt / I;
+    }
+    // contact damping: pieces lying on something lose spin and slide quickly
+    c.va *= 1 - Math.min(1, 7 * h);
+    c.vx *= 1 - Math.min(1, 2 * h);
+    if (Math.abs(c.va) < 0.15) c.va = 0;
+  }
+
   world.updateChunks = function (dt) {
     const arr = world.chunks;
+    const field = GW.weapons && GW.weapons.hasField();
     for (let k = arr.length - 1; k >= 0; k--) {
       const c = arr[k];
-      c.t += dt;
-      c.vy += 320 * dt;
-      if (GW.weapons && GW.weapons.hasField() && GW.weapons.attract(c, dt, 0.4) === 'eaten') c.dead = true;
-      c.x += c.vx * dt; c.y += c.vy * dt; c.ang += c.va * dt;
-      if (c.dead) { arr.splice(k, 1); continue; }
-      const ext = (Math.abs(Math.cos(c.ang)) * c.h + Math.abs(Math.sin(c.ang)) * c.w) / 2;
-      let floor = L.gy;
-      if (!c.back) {
-        const xa = clamp((c.x - c.w / 3) | 0, 0, L.W - 1), xb = clamp((c.x + c.w / 3) | 0, 0, L.W - 1);
-        for (let x = xa; x <= xb; x++) floor = Math.min(floor, world.heapTop[x]);
+      if (!c) continue;
+      c.t += dt; c.hitT -= dt;
+      if (c.held) { c.rest = 0; continue; } // carried by a unit or a weapon: the owner moves it
+      let pulled = false;
+      if (field) { const a = GW.weapons.attract(c, dt, 0.4); if (a === 'eaten') { arr.splice(k, 1); continue; } pulled = !!a; }
+      c.vy += GRAV * dt;
+      const sp = Math.max(Math.abs(c.vx), Math.abs(c.vy)) * dt + Math.abs(c.va) * dt * Math.max(c.w, c.h) * 0.5;
+      const ns = Math.min(6, Math.max(1, Math.ceil(sp / 1.5)));
+      const h = dt / ns;
+      let touched = false;
+      for (let s = 0; s < ns; s++) {
+        const ox = c.x, oy = c.y, oa = c.ang;
+        c.x += c.vx * h; c.y += c.vy * h; c.ang += c.va * h;
+        let r = contact(c);
+        // a heavy piece snagged on a jagged edge or balanced on a point crushes it and scrapes on
+        if (r && (r.sideN || r.ceil || (r.stN && r.stN <= 2 && c.n > 150)) && !(r.stN > 2) && shear(c)) {
+          c.vy *= 0.96; c.vx *= 0.96;
+          if (r.gN) { r.stN = 0; r.sideN = 0; r.ceil = false; } else r = null;
+        }
+        if (r && (r.stN || r.sideN || r.ceil)) {
+          // ran into the building: step back (keep the sideways slide if that is free)
+          const nx = c.x, ny = c.y, na = c.ang;
+          c.y = oy;                                  // keep the slide and the tilt (tipping over a pivot)
+          if (overlaps(c)) c.ang = oa;               // then give up the tilt
+          if (overlaps(c)) {
+            c.x = ox;                                // then the slide too
+            if (overlaps(c)) {
+              if (c.t < 0.3) {
+                // born wedged into what still stands: let it slide out and ignore the contact
+                c.x = nx; c.y = ny; c.ang = na;
+                if (r.gN) { r.stN = 0; r.sideN = 0; r.ceil = false; } else r = null;
+              } else if (r.stN) c.y -= 0.5; // sank into the floor it lies on: lift it out
+            }
+          }
+        }
+        if (r) { if (r.n) touched = true; respond(c, r, h); if (c.dead) break; }
       }
-      if (c.y + ext >= floor + 1 && c.vy > 0) { world.shatter(c); arr.splice(k, 1); continue; }
-      if (c.y > L.H + 60 || c.x < -200 || c.x > L.W + 200) arr.splice(k, 1);
+      if (c.dead) { const i = arr.indexOf(c); if (i >= 0) arr.splice(i, 1); continue; }
+      if (c.va > 14) c.va = 14; else if (c.va < -14) c.va = -14;
+      // dust trail behind big fast pieces
+      if (GW.fx && c.n > 250 && c.vy > 90 && Math.random() < dt * 14) GW.fx.smoke(c.x + rnd(-c.w / 3, c.w / 3), c.y - c.h / 3, 'dust', rnd(1.5, 3), rnd(-6, 6), rnd(-20, -6), rnd(1.5, 2.5));
+      // contact is only seen when a pixel row is crossed, so "lying" means touched lately
+      if (touched) c.lastTouch = c.t;
+      const near = c.t - c.lastTouch < 0.25;
+      if (near && !pulled && Math.abs(c.vx) < 22 && Math.abs(c.vy) < 45 && Math.abs(c.va) < 2.5) c.rest += dt;
+      else c.rest = Math.max(0, c.rest - dt * 0.5);
+      if (c.rest > 0.4 || c.t > 9 || (c.t > 4 && near)) { const i = arr.indexOf(c); if (i >= 0) arr.splice(i, 1); settle(c); continue; }
+      if (c.y > L.H + 60 || c.x < -200 || c.x > L.W + 200) { const i = arr.indexOf(c); if (i >= 0) arr.splice(i, 1); }
     }
+    // too many pieces at once: the oldest ones lie down where they are
+    while (arr.length > MAXCH) settle(arr.shift());
   };
 
   // ---------- rebuild ----------
@@ -815,7 +1228,7 @@ var GW = window.GW || (window.GW = {});
     return n;
   };
 
-  world.damage = function () { const f = world.front; return f.total ? Math.max(0, 1 - f.intact / f.total) : 0; };
+  world.damage = function () { const f = world.front; return f.total ? clamp(1 - f.intact / f.total, 0, 1) : 0; };
   world.damageAll = function () {
     let t = 0, i = 0;
     for (const ly of world.layers) { t += ly.total; i += ly.intact; }
